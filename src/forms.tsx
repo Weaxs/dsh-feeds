@@ -478,7 +478,7 @@ export function Form({
             </p>
             {opts.auto && (
               <div className="options">
-                {option("list", t("列表标题和摘要"))}
+                {option("list", t("未读或点开的列表项"))}
                 {option("body", t("可见正文"))}
               </div>
             )}
@@ -501,7 +501,7 @@ export function Form({
                 </select>
               </label>
               {option("skip", t("跳过目标语言内容"))}
-              {option("cache", t("在本机缓存译文"))}
+              {option("cache", t("在本机缓存译文，7 天未使用后清理"))}
               <p className="sm">{t("可在管理订阅中单独设置自动翻译范围。")}</p>
             </details>
             <h3>{en ? "Subscriptions and refresh" : "订阅与刷新"}</h3>

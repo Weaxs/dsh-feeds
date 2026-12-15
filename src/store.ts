@@ -20,12 +20,24 @@ export class Store {
  CREATE INDEX IF NOT EXISTS byFeed ON posts(feed,date);
  CREATE TABLE IF NOT EXISTS originals(post TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE, source TEXT, hash TEXT, body TEXT);
  CREATE TABLE IF NOT EXISTS translations(k TEXT PRIMARY KEY,post TEXT REFERENCES posts(id) ON DELETE CASCADE,result TEXT);
+ CREATE TABLE IF NOT EXISTS translation_use(k TEXT PRIMARY KEY REFERENCES translations(k) ON UPDATE CASCADE ON DELETE CASCADE,used INTEGER NOT NULL);
+ CREATE INDEX IF NOT EXISTS translation_age ON translation_use(used);
+ CREATE TRIGGER IF NOT EXISTS translation_created AFTER INSERT ON translations BEGIN
+   INSERT OR REPLACE INTO translation_use VALUES(NEW.k,unixepoch());
+ END;
+ INSERT OR IGNORE INTO translation_use SELECT k,unixepoch() FROM translations;
  CREATE TABLE IF NOT EXISTS meta(feed TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE,icon TEXT,mode TEXT,attempt INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS discovered(post TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,stamp INTEGER);
  CREATE TABLE IF NOT EXISTS decisions(post TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,k TEXT,action TEXT);
  INSERT OR IGNORE INTO discovered SELECT posts.id,coalesce(nullif(feeds.updated,0),unixepoch()*1000) FROM posts JOIN feeds ON posts.feed=feeds.id;
  CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,json TEXT);`);
     this.expireRemovals();
+    this.expireTranslations();
+  }
+  expireTranslations() {
+    this.db.exec(
+      "DELETE FROM translations WHERE k IN (SELECT k FROM translation_use WHERE used <= unixepoch()-604800)",
+    );
   }
   get prefs(): Preferences {
     return {

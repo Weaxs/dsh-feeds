@@ -38,8 +38,22 @@ const state = (window.state = {
   revision: "1",
   posts: [article],
   feeds: demo ? [feed, { ...feed, id: "other", name: "Second" }] : [feed],
-  prefs: { ...defaultPreferences, list: false, background: false },
+  prefs: {
+    ...defaultPreferences,
+    list: location.search.includes("listTranslation"),
+    background: false,
+  },
 });
+if (location.search.includes("listTranslation")) {
+  state.prefs.body = false;
+  state.posts = ["first", "read", "unread"].map((id) => ({
+    ...article,
+    id,
+    seen: Number(id !== "unread"),
+    title: "An article about computing " + id,
+    excerpt: "This is a sample article preview.",
+  }));
+}
 window.marks = [];
 window.requests = [];
 const api: Partial<ReaderApi> = {
@@ -112,6 +126,7 @@ const api: Partial<ReaderApi> = {
     return true;
   },
   translatePost: async (req) => {
+    if (!req.full) window.calls.push(req.id);
     window.requests.push({ part: req.part!, offsets: req.offsets! });
     return Array(32).fill("翻译");
   },

@@ -60,7 +60,7 @@ Click the translation icon above a post, or select just the sentence you’re st
 
 <img src="https://raw.githubusercontent.com/Weaxs/dsh-feeds/main/docs/images/translation.png" alt="English paragraphs followed by their Chinese translations in the reader" width="520">
 
-**Automatic translation is on by default.** Visible foreign-language titles, previews, and paragraphs go to your selected model, which may charge for usage. Feeds starts with the DSH default model and Simplified Chinese. Turn off list translation if you only want to translate posts you open. Turn off automatic translation entirely to translate on demand. Language detection runs locally and can misidentify short phrases. Select the original text and choose **Translate** to bypass the language check.
+**Automatic translation is on by default.** Visible foreign-language paragraphs and the titles and previews of unread posts or posts you open go to your selected model, which may charge for usage. Feeds starts with the DSH default model and Simplified Chinese. Turn off list translation if you only want to translate posts you open. Turn off automatic translation entirely to translate on demand. Language detection runs locally and can misidentify short phrases. Select the original text and choose **Translate** to bypass the language check.
 
 You can also select a passage and ask DeepSeek about it. Feeds appends the passage to a chat draft. You decide when to send it.
 
@@ -101,7 +101,7 @@ Right-click a feed or group to rename it or mark it read. **Unsubscribe** remove
 <summary>Local data and privacy</summary>
 
 - The library lives in `DSH_HOME/storages/dsh-feeds/reader.sqlite`. The dedicated Chrome session lives in `x-chrome` beside it. Feeds doesn’t export cookies. Reading position, layout, and Read Later are local to the client.
-- Changing models keeps existing translations for the same text and target language. New translations use the selected model. Disabling the cache skips reads and writes and keeps existing entries on disk.
+- Changing models keeps existing translations for the same text and target language. New translations use the selected model. Unused translations expire after seven days. Opening the post again can translate it again. Disabling the cache skips reads and writes while cleanup continues.
 - Feed requests accept public HTTP(S) URLs and an explicitly configured local RSSHub instance. The response limit is 12 MiB. Remote images and videos load directly from their hosts.
 - OPML exports contain feed URLs, which can include private parameters. Keep them private. Other readers may not recognize browser feeds. Import deduplicates by URL and keeps the innermost group.
 - DSH agents can search the library with `feeds_search` and read one or more posts with `feeds_read`.

@@ -206,6 +206,7 @@ function Row({
   p,
   f,
   active,
+  opened,
   choose,
   prefs,
   queue,
@@ -220,6 +221,7 @@ function Row({
   p: Article;
   f: Feed;
   active: boolean;
+  opened: boolean;
   choose: () => void;
   prefs: Preferences;
   queue: (job: TranslateJob) => void;
@@ -230,10 +232,23 @@ function Row({
   const ref = useRef<HTMLDivElement>(null),
     [tr, T] = useState<string[]>(),
     [err, E] = useState("");
+  const eligible = !p.seen || opened;
   useEffect(() => {
-    if (!ref.current) return;
     T(undefined);
     E("");
+  }, [
+    p.id,
+    p.excerpt,
+    p.title,
+    prefs.auto,
+    prefs.list,
+    prefs.skip,
+    prefs.target,
+    prefs.cache,
+    f.mode,
+  ]);
+  useEffect(() => {
+    if (!ref.current || !eligible) return;
     if (
       !automatic(prefs, f, "list") ||
       (prefs.skip !== false &&
@@ -277,6 +292,7 @@ function Row({
       observer.disconnect();
     };
   }, [
+    eligible,
     p.id,
     p.excerpt,
     p.title,
@@ -792,6 +808,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     [windowActive, setWindowActive] = useState(
       () => document.hasFocus() && !document.hidden,
     ),
+    [opened, setOpened] = useState(""),
     [sel, setSelectedId] = usePref("selection", ""),
     [fold, setFold] = usePref<string[]>("fold", []),
     [groupOrder, sortGroups] = usePref<string[]>("groups", []),
@@ -1155,6 +1172,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     setData((old) => (old.pending ? { ...old, pending: undefined } : old));
     setOverride(null);
     setLimit(80);
+    setOpened("");
     setSelectedId("");
     setBulk(false);
     reveal(false);
@@ -1211,6 +1229,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     }
   }
   function choose(p: Article) {
+    setOpened(p.id);
     if (p.id !== current?.id) setOverride(null);
     if (p.id !== current?.id) setCleared("");
     setSelectedId(p.id);
@@ -1835,6 +1854,7 @@ export function Reader({ api }: { api: ReaderApi }) {
                 prefs={prefs}
                 highlight={actions[p.id] === "highlight"}
                 active={p.id === current?.id}
+                opened={p.id === opened && p.id === current?.id}
                 choose={() => choose(p)}
                 queue={queue}
               />

@@ -425,3 +425,37 @@ test(
     }
   },
 );
+
+test(
+  "the visible list skips read rows until explicitly opened",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles } = await build({
+      entryPoints: ["test/fixtures/reader.tsx"],
+      jsx: "automatic",
+      loader: { ".css": "text" },
+      bundle: true,
+      write: false,
+    });
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      viewport: { width: 1320, height: 900 },
+    });
+    page.setDefaultTimeout(6000);
+    await servePhotoFixture(page);
+    await page.goto("http://localhost:9123/?listTranslation");
+    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.waitForFunction(() => window.calls.includes("unread"));
+    assert.deepEqual(await page.evaluate(() => window.calls), ["unread"]);
+    await page.locator("#feed .row").nth(1).click();
+    await page.waitForFunction(() => window.calls.includes("read"));
+    assert.deepEqual(await page.evaluate(() => window.calls), [
+      "unread",
+      "read",
+    ]);
+  },
+);

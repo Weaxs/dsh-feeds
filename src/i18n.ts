@@ -12,11 +12,12 @@ export const english: Record<string, string> = {
     "No RSS or Atom link found. Enter the feed URL.",
   模型输出格式有误: "Invalid model output",
   自动翻译: "Automatic translation",
-  列表标题和摘要: "Titles and previews",
+  未读或点开的列表项: "Unread or opened list items",
   可见正文: "Visible article",
   翻译偏好: "Translation preferences",
   跳过目标语言内容: "Skip text in the target language",
-  在本机缓存译文: "Cache translations on this device",
+  "在本机缓存译文，7 天未使用后清理":
+    "Cache translations locally until unused for 7 days",
   "可在管理订阅中单独设置自动翻译范围。":
     "Override automatic translation per feed.",
   "DSH 运行时在后台自动刷新": "Refresh in the background while DSH is running",

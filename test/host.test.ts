@@ -500,3 +500,25 @@ test("switching models reuses old translations but a new language uses the selec
     host.runTranslation = saved;
   }
 });
+
+test("idle translations expire while recently reused ones survive, with no post changes", async (t) => {
+  const run = t.mock.method(host, "runTranslation", async (lines: string[]) =>
+    lines.map((v) => "translated " + v),
+  );
+  const request = { id: "id1", selection: "detail" };
+  await host.translatePost(request);
+  await host.translatePost({ ...request, id: "id2", selection: "Headline" });
+  const db = host.store.db;
+  db.exec("UPDATE translation_use SET used=unixepoch()-6*86400");
+  await host.translatePost(request);
+  db.exec("UPDATE translation_use SET used=used-2*86400");
+  host.store.expireTranslations();
+  assert.equal(db.prepare("SELECT post FROM translations").get()?.post, "id1");
+  assert.equal(
+    db.prepare("SELECT count(*) as n FROM translation_use").get()?.n,
+    1,
+  );
+  assert.equal(host.store.detail("id2").excerpt, "Snippet");
+  await host.translatePost({ ...request, id: "id2", selection: "Headline" });
+  assert.equal(run.mock.callCount(), 3);
+});

@@ -75,6 +75,7 @@ export default class Feeds extends TypertRemoteService {
         running = true;
         try {
           this.store.expireRemovals();
+          this.store.expireTranslations();
           await this.refresh({ auto: true });
         } catch (e) {
           if (!this.stopped)
@@ -651,11 +652,19 @@ export default class Feeds extends TypertRemoteService {
       prior ? (JSON.parse(String(prior)) as Model) : null,
       lookup && model ? this.current() : null,
     ];
+    const touch =
+      lookup &&
+      this.store.db.prepare(
+        "UPDATE translation_use SET used=unixepoch() WHERE k=? AND used<unixepoch()",
+      );
     const read = (values: string[]) => {
       if (!lookup) return;
       const key = keyFor(values);
       const cached = lookup.get(key);
-      if (cached) return cached;
+      if (cached) {
+        touch?.run(key);
+        return cached;
+      }
       for (const candidate of legacyRoutes) {
         if (!candidate) continue;
         const oldKey = keyFor(values, candidate);
@@ -664,6 +673,7 @@ export default class Feeds extends TypertRemoteService {
           this.store.db
             .prepare("UPDATE translations SET k=? WHERE k=?")
             .run(key, oldKey);
+          touch?.run(key);
           return old;
         }
       }
