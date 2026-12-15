@@ -15,14 +15,17 @@ export class Store {
     this.db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS feeds(id TEXT PRIMARY KEY,url TEXT UNIQUE,name TEXT,category TEXT,kind TEXT,error TEXT DEFAULT '',updated INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS archived(feed TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE);
+ CREATE TABLE IF NOT EXISTS removals(feed TEXT PRIMARY KEY REFERENCES archived(feed) ON DELETE CASCADE, expires INTEGER, later TEXT);
  CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY,feed TEXT REFERENCES feeds(id) ON DELETE CASCADE,info TEXT,body TEXT,date INTEGER,seen INTEGER DEFAULT 0,star INTEGER DEFAULT 0);
  CREATE INDEX IF NOT EXISTS byFeed ON posts(feed,date);
+ CREATE TABLE IF NOT EXISTS originals(post TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE, source TEXT, hash TEXT, body TEXT);
  CREATE TABLE IF NOT EXISTS translations(k TEXT PRIMARY KEY,post TEXT REFERENCES posts(id) ON DELETE CASCADE,result TEXT);
  CREATE TABLE IF NOT EXISTS meta(feed TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE,icon TEXT,mode TEXT,attempt INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS discovered(post TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,stamp INTEGER);
  CREATE TABLE IF NOT EXISTS decisions(post TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,k TEXT,action TEXT);
  INSERT OR IGNORE INTO discovered SELECT posts.id,coalesce(nullif(feeds.updated,0),unixepoch()*1000) FROM posts JOIN feeds ON posts.feed=feeds.id;
  CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,json TEXT);`);
+    this.expireRemovals();
   }
   get prefs(): Preferences {
     return {
@@ -38,9 +41,52 @@ export class Store {
       .prepare("INSERT OR REPLACE INTO settings VALUES(1,?)")
       .run(JSON.stringify(p));
   }
-  unsubscribe(id: string, later: string[]) {
+  stageRemoval(id: string, later: string[]) {
+    const expires = Date.now() + 8000;
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      this.db.prepare("INSERT INTO archived VALUES(?)").run(id);
+      this.db.prepare("UPDATE meta SET attempt=0 WHERE feed=?").run(id);
+      this.db
+        .prepare("INSERT INTO removals VALUES(?,?,?)")
+        .run(id, expires, JSON.stringify(later));
+      this.db.exec("COMMIT");
+      return expires;
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  restore(id: string, expires: number) {
+    const result = this.db
+      .prepare(
+        "DELETE FROM archived WHERE feed=? AND feed IN (SELECT feed FROM removals WHERE expires=? AND expires>?)",
+      )
+      .run(id, expires, Date.now());
+    if (!result.changes) throw Error("撤销已过期");
+  }
+  expireRemovals(now = Date.now()) {
+    for (const row of this.db
+      .prepare("SELECT * FROM removals WHERE expires<=?")
+      .all(now))
+      this.unsubscribe(
+        String(row.feed),
+        JSON.parse(String(row.later)),
+        Number(row.expires),
+      );
+  }
+  unsubscribe(id: string, later: string[], expires?: number) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (
+        expires !== undefined &&
+        !this.db
+          .prepare("DELETE FROM removals WHERE feed=? AND expires=?")
+          .run(id, expires).changes
+      ) {
+        this.db.exec("COMMIT");
+        return;
+      }
       this.db
         .prepare(
           "DELETE FROM posts WHERE feed=? AND star=0 AND id NOT IN (SELECT value FROM json_each(?))",
@@ -64,6 +110,7 @@ export class Store {
       .all(Number(includeArchived)) as Feed[];
   }
   save(f: Subscription, entries: Item[], fresh = false) {
+    if (fresh) this.expireRemovals();
     const id = hash(f.url);
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -159,6 +206,19 @@ export class Store {
       )
       .all()
       .map(({ info, ...s }) => ({ ...JSON.parse(info as string), ...s }));
+  }
+  original(id: string, bodyHash?: string): Item {
+    const item = this.detail(id);
+    const row = this.db
+      .prepare("SELECT hash,body FROM originals WHERE post=? AND source=?")
+      .get(id, hash(item.bodyHash, item.href));
+    if (row && (!bodyHash || row.hash === bodyHash))
+      return {
+        ...item,
+        bodyHash: String(row.hash),
+        body: JSON.parse(String(row.body)),
+      };
+    return item;
   }
   detail(id: string): Item {
     let row = this.db.prepare("SELECT body,info FROM posts WHERE id=?").get(id);

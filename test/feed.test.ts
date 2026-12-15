@@ -154,3 +154,20 @@ test("ASCII alone does not mean English", () => {
   for (const word of ["Hola!", "Danke", "Adios"]) assert.ok(needs(word, "en"));
   assert.equal(needs("This is an English sentence.", "en"), false);
 });
+
+test("reader extracts the article, resolves links and omits page chrome", async () => {
+  const { extractArticle } = await import("../src/feed.ts");
+  const body = extractArticle(
+    '<nav>Menu</nav><article><h2>Title</h2><p>Text <a href="/more">More</a></p><img src="cover.jpg"><aside>Ads</aside><script>bad()</script></article><footer>Footer</footer>',
+    "https://example.org/post",
+  );
+  assert.deepEqual(
+    body.map((b) => b.text || b.image),
+    ["Title", "Text More", "https://example.org/cover.jpg"],
+  );
+  assert.equal(body[1].anchors?.[0].url, "https://example.org/more");
+  assert.deepEqual(
+    extractArticle("<form>Sign in</form>", "https://example.org"),
+    [],
+  );
+});

@@ -169,3 +169,21 @@ export function authorIndex<T extends { id: string }>(
   const primary = (id: string) => owner.get(id)?.ids[0] ?? id;
   return { owner, primary, shown: feeds.filter((f) => primary(f.id) === f.id) };
 }
+
+export type Layout = "standard" | "compact" | "photos";
+export function listLayout(
+  f: Pick<Feed, "kind" | "id"> | undefined,
+  layouts: Record<string, Layout>,
+  compact: boolean,
+): Layout {
+  if (f && layouts[f.id]) return layouts[f.id];
+  if (f && ["xhsBrowser", "instagramBrowser", "instagram"].includes(f.kind))
+    return "photos";
+  return compact ? "compact" : "standard";
+}
+export function health(f: Feed, now = Date.now()) {
+  if (f.error === browserIssues.login) return "login";
+  if (f.error) return "failed";
+  if (f.updated && now - f.updated > 7 * 86400000) return "stale";
+  return "";
+}

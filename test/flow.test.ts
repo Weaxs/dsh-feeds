@@ -232,3 +232,23 @@ test("RSS gallery keeps distinct full photos rather than the thumbnail", async (
     "https://example.org/b",
   ]);
 });
+
+test("photo feeds default to photos and explicit layout wins", async () => {
+  const { listLayout, health } = await import("../src/flow.ts");
+  const feed = {
+    id: "a",
+    kind: "xhsBrowser",
+    name: "A",
+    url: "https://example.org",
+    group: "A",
+    attempt: 0,
+    updated: 1,
+    error: "",
+  };
+  assert.equal(listLayout(feed, {}, true), "photos");
+  assert.equal(listLayout(feed, { a: "standard" }, true), "standard");
+  assert.equal(listLayout({ ...feed, kind: "rss" }, {}, true), "compact");
+  assert.equal(health(feed, 8 * 86400000), "stale");
+  assert.equal(health({ ...feed, error: browserIssues.login }), "login");
+  assert.equal(health({ ...feed, error: "404" }), "failed");
+});

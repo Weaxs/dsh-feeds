@@ -20,11 +20,27 @@ import {
   usePref,
 } from "./widgets.tsx";
 import { Author, Selection, platform } from "./extras.tsx";
-import { days, authorIndex, automatic, filterPosts } from "./flow.ts";
+import {
+  type Layout,
+  listLayout,
+  days,
+  authorIndex,
+  automatic,
+  filterPosts,
+} from "./flow.ts";
 import { useCopy, messageOf } from "./i18n.ts";
-import { Fragment, useMemo, useState, useRef, useEffect } from "react";
+import {
+  useLayoutEffect,
+  Fragment,
+  useMemo,
+  useState,
+  useRef,
+  useEffect,
+} from "react";
 import {
   CalendarDays,
+  Pencil,
+  MinusCircle,
   Copy,
   MessageCircle,
   Layers,
@@ -50,6 +66,9 @@ import {
   ExternalLink,
   TriangleAlert,
   ListFilter,
+  BellOff,
+  Images,
+  Rows3,
 } from "lucide-react";
 import { readingBlocks, translationParts, prose } from "./reading.ts";
 import { defaultPreferences, needs } from "./common.ts";
@@ -137,6 +156,8 @@ function Grip({
   main: React.RefObject<HTMLElement | null>;
 }) {
   function start(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
     const grip = e.currentTarget;
     grip.setPointerCapture(e.pointerId);
     const el = main.current;
@@ -152,7 +173,7 @@ function Grip({
         side === "a" ? 172 : 270,
         Math.min(
           base + v.clientX - start,
-          el.clientWidth * (side === "a" ? 0.24 : 0.4),
+          el.clientWidth * (side === "a" ? 0.32 : 0.4),
         ),
       );
       el.style.setProperty("--" + side, w + "px");
@@ -175,6 +196,8 @@ function Grip({
   );
 }
 function Row({
+  layout,
+  api,
   menu,
   badge,
   bookmark,
@@ -187,6 +210,8 @@ function Row({
   prefs,
   queue,
 }: {
+  layout: Layout;
+  api: ReaderApi;
   menu: React.MouseEventHandler<HTMLDivElement>;
   badge: boolean;
   bookmark: () => void;
@@ -200,6 +225,8 @@ function Row({
   queue: (job: TranslateJob) => void;
 }) {
   const { t, en, errorText } = useCopy();
+  const photos = layout === "photos";
+  const [gallery, setGallery] = useState<{ images: string[]; index: number }>();
   const ref = useRef<HTMLDivElement>(null),
     [tr, T] = useState<string[]>(),
     [err, E] = useState("");
@@ -255,6 +282,7 @@ function Row({
       ref={ref}
       className={
         "row " +
+        (layout === "compact" ? "dense " : "") +
         (highlight ? "highlight " : "") +
         (active ? "sel " : "") +
         (!p.seen ? "un" : "")
@@ -296,6 +324,47 @@ function Row({
         )}
         {!!p.date && <time>{ago(p.date, t, en)}</time>}
       </div>
+      {photos && p.image && (
+        <button
+          className="cover"
+          aria-label={en ? "Browse photos" : "浏览图片"}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={async (e) => {
+            e.stopPropagation();
+            try {
+              const item = await api.article({ id: p.id });
+              const images = item.body.flatMap((b) =>
+                b.image ? [b.image] : [],
+              );
+              setGallery({
+                images: images.length ? images : [p.image!],
+                index: 0,
+              });
+            } catch {
+              setGallery({ images: [p.image!], index: 0 });
+            }
+          }}
+        >
+          <img
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            src={p.image}
+            alt={en ? "Photo" : "图片"}
+          />
+          <Images />
+        </button>
+      )}
+      {gallery && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <Gallery
+            images={gallery.images}
+            index={gallery.index}
+            set={(index) =>
+              setGallery(index === null ? undefined : { ...gallery, index })
+            }
+          />
+        </div>
+      )}
       <div className="flex">
         <div>
           {p.related && p.related.length > 0 && (
@@ -307,7 +376,7 @@ function Row({
           {!p.social && <h3>{tr?.[0] || p.title}</h3>}
           <p className={p.social ? "tweet" : ""}>{tr?.[1] || p.excerpt}</p>
         </div>
-        {p.image && (
+        {!photos && p.image && (
           <img
             loading="lazy"
             referrerPolicy="no-referrer"
@@ -346,6 +415,7 @@ function Detail({
   ask,
   copy,
   step,
+  finishLater,
   foreign,
 }: ReaderActions & {
   f: Feed;
@@ -353,6 +423,7 @@ function Detail({
   prefs: Preferences;
   font: number;
   step: (n: number) => void;
+  finishLater?: () => void;
   foreign: (value: boolean) => void;
 }) {
   const { t, en, errorText } = useCopy();
@@ -365,7 +436,11 @@ function Detail({
     api
       .article({ id: p.id })
       .then((v) => {
-        if (live) setArticle(v);
+        if (live) {
+          setArticle(v);
+          setFull(!!v.bodyHash && v.bodyHash !== p.bodyHash);
+          setFailed(false);
+        }
       })
       .catch((e) => {
         if (live) E(messageOf(e));
@@ -374,8 +449,43 @@ function Detail({
       live = false;
     };
   }, [p.id, p.bodyHash, p.title, p.excerpt, p.href, p.folded, retry]);
+  const [fetching, setFetching] = useState(false),
+    [full, setFull] = useState(false),
+    [failed, setFailed] = useState(false);
+  async function readFull() {
+    setFetching(true);
+    try {
+      const item = await api.fullText({ id: p.id });
+      setArticle(item);
+      setFull(true);
+      E("");
+      if (root.current?.parentElement) root.current.parentElement.scrollTop = 0;
+    } catch {
+      setFailed(true);
+    } finally {
+      setFetching(false);
+    }
+  }
   const [zoom, setZoom] = useState<number | null>(null);
   const root = usePosition(p.id, !!data);
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!endRef.current || !data || !finishLater || fetching || zoom !== null)
+      return;
+    let timeout: ReturnType<typeof setTimeout>;
+    const observer = new IntersectionObserver(([e]) => {
+      clearTimeout(timeout);
+      if (e.isIntersecting)
+        timeout = setTimeout(() => {
+          if (document.hasFocus() && !document.hidden) finishLater();
+        }, 3000);
+    });
+    observer.observe(endRef.current);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timeout);
+    };
+  }, [data, finishLater, fetching, zoom]);
   const blocks = useMemo(() => (data ? readingBlocks(data.body) : []), [data]);
   const parts = useMemo(
     () =>
@@ -490,6 +600,21 @@ function Detail({
             {t("正在翻译…")}
           </span>
         )}
+        {p.href && (!p.social || p.folded) && !full && !failed && (
+          <button
+            className="link"
+            disabled={fetching || !data}
+            onClick={readFull}
+          >
+            {fetching
+              ? en
+                ? "Loading…"
+                : "加载中…"
+              : en
+                ? "Read full article"
+                : "阅读全文"}
+          </button>
+        )}
         {p.href && (
           <a
             className="push"
@@ -507,6 +632,14 @@ function Detail({
         )}
       </div>
 
+      {full && <p className="sm">{en ? "Full article" : "已加载全文"}</p>}
+      {failed && (
+        <p className="sm" role="status">
+          {en
+            ? "Couldn’t extract the article. Use the original link above."
+            : "无法提取全文，已保留订阅内容。可点上方「查看原文」。"}
+        </p>
+      )}
       {f.kind === "zhihuBrowser" &&
         p.title &&
         p.title !== p.excerpt.slice(0, 60) && <h2>{p.title}</h2>}
@@ -584,7 +717,7 @@ function Detail({
             ),
           )}
       </div>
-      {p.folded && p.href && (
+      {!full && p.folded && p.href && (
         <a href={p.href} target="_blank" rel="noopener noreferrer">
           {en ? "Read full text on Zhihu" : "在知乎阅读全文"}
         </a>
@@ -603,8 +736,14 @@ function Detail({
           ))}
         </details>
       )}
-      <Selection root={root} api={api} p={p} copy={copy} ask={ask} />
-      <div className="tools">
+      <Selection
+        root={root}
+        api={api}
+        p={data ? { ...p, bodyHash: data.bodyHash } : p}
+        copy={copy}
+        ask={ask}
+      />
+      <div ref={endRef} className="tools">
         <button onClick={() => step(-1)} title={t("上一篇 K")}>
           <ChevronUp />
           {en ? "Previous" : "上一篇"}
@@ -624,7 +763,14 @@ export function Reader({ api }: { api: ReaderApi }) {
       posts: [],
       prefs: defaultPreferences,
     }),
-    [scope, setScope] = useState("today"),
+    [renaming, rename] = useState(""),
+    [scope, setScope] = usePref("scope", "today"),
+    [layouts, saveLayouts] = usePref<Record<string, Layout>>("layouts", {}),
+    [muted, setMuted] = usePref<Record<string, number>>("muted", {}),
+    [cleared, setCleared] = useState(""),
+    [removals, setRemovals] = useState<
+      { id: string; expires: number; name: string }[]
+    >([]),
     [compact, setCompact] = usePref("compact", false),
     [authors, saveAuthors] = usePref<AuthorGroup[]>("authors", []),
     [foreign, setForeign] = useState<{
@@ -636,7 +782,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     [windowActive, setWindowActive] = useState(
       () => document.hasFocus() && !document.hidden,
     ),
-    [sel, setSelectedId] = useState(""),
+    [sel, setSelectedId] = usePref("selection", ""),
     [fold, setFold] = usePref<string[]>("fold", []),
     [groupOrder, sortGroups] = usePref<string[]>("groups", []),
     [pins, pin] = usePref<string[]>("pins", []),
@@ -666,7 +812,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     [undo, setUndo] = useState<string[]>([]),
     [msg, notify] = useState(""),
     [busy, setBusy] = useState(false),
-    [limit, setLimit] = useState(80);
+    [limit, setLimit] = usePref("limit", 80);
   const main = useRef<HTMLElement>(null),
     feed = useRef<HTMLDivElement>(null),
     reader = useRef<HTMLDivElement>(null),
@@ -687,7 +833,9 @@ export function Reader({ api }: { api: ReaderApi }) {
         Number(pins.includes(b.id)) - Number(pins.includes(a.id)) ||
         rank(a) - rank(b),
     );
-  const positions = useRef(new Map()),
+  const positions = useRef(
+      new Map<string, { id: string; limit: number; top: number }>(),
+    ),
     activeRefresh = useRef(false);
   function toggle(set: (items: string[]) => void, items: string[], id: string) {
     set(items.includes(id) ? items.filter((x) => x !== id) : [...items, id]);
@@ -834,13 +982,30 @@ export function Reader({ api }: { api: ReaderApi }) {
         (groupOrder.includes(a) ? groupOrder.indexOf(a) : Infinity) -
         (groupOrder.includes(b) ? groupOrder.indexOf(b) : Infinity),
     );
+  const selectedFeed = byId.get(scope);
+  const layout = listLayout(selectedFeed, layouts, compact);
+  function setLayout(value: Layout) {
+    if (selectedFeed) saveLayouts({ ...layouts, [scope]: value });
+    else setCompact(value === "compact");
+  }
+  const mutedFeed = (id: string) => muted[id] > clock;
+  useEffect(() => {
+    if (!data.revision) return;
+    if (
+      scope.startsWith("g:")
+        ? !groups.includes(scope.slice(2))
+        : !["all", "later", "today", "star", "unread"].includes(scope) &&
+          (!selectedFeed || selectedFeed.archived)
+    )
+      setScope("all");
+  }, [data.revision, scope]);
   const match = (f: Feed) =>
     scope.startsWith("g:")
       ? groupFor(f.id) === scope.slice(2)
       : !byId.has(scope) || primary(f.id) === primary(scope);
   const counts = new Map();
   for (let p of posts) {
-    if (!p.seen && !byId.get(p.feed)?.archived)
+    if (!p.seen && !byId.get(p.feed)?.archived && !mutedFeed(p.feed))
       for (let key of [
         primary(p.feed),
         "all",
@@ -865,9 +1030,15 @@ export function Reader({ api }: { api: ReaderApi }) {
   const matching = posts.filter(
     (p) =>
       (scope === "later" || scope === "star" || !byId.get(p.feed)?.archived) &&
+      (selectedFeed ||
+        scope === "star" ||
+        scope === "later" ||
+        !mutedFeed(p.feed)) &&
       match(byId.get(p.feed)!) &&
       (scope !== "today" || p.date >= yesterday) &&
-      (scope !== "later" || laterIds.has(p.id)) &&
+      (scope !== "later" ||
+        laterIds.has(p.id) ||
+        (cleared === p.id && sel === p.id)) &&
       (scope !== "star" || p.star) &&
       (!(un || scope === "unread") || !p.seen) &&
       (!query ||
@@ -901,6 +1072,15 @@ export function Reader({ api }: { api: ReaderApi }) {
     list.find((p) => p.id === sel) ||
     (un ? posts.find((p) => p.id === sel && !hiddenIds.has(p.id)) : null) ||
     list[0];
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (!data.revision || restored.current || !feed.current) return;
+    restored.current = true;
+    const el = feed.current;
+    const top = Number(localStorage.getItem("dsh-feeds.list." + scope) || 0);
+    el.scrollTop = top;
+    if (!top) el.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+  }, [data.revision]);
   const translatable =
     current &&
     (foreign.id === current.id
@@ -977,6 +1157,7 @@ export function Reader({ api }: { api: ReaderApi }) {
       top: feed.current?.scrollTop ?? 0,
       limit,
     });
+    setCleared("");
     setScope(s);
     setUnreadOnly(false);
     setQuery(null);
@@ -1021,6 +1202,7 @@ export function Reader({ api }: { api: ReaderApi }) {
   }
   function choose(p: Article) {
     if (p.id !== current?.id) setOverride(null);
+    if (p.id !== current?.id) setCleared("");
     setSelectedId(p.id);
 
     setMobileView("");
@@ -1133,13 +1315,88 @@ export function Reader({ api }: { api: ReaderApi }) {
         (p) =>
           !p.seen &&
           !byId.get(p.feed)?.archived &&
+          (!mutedFeed(p.feed) || primary(p.feed) === menu.id) &&
           (menu.id === "all" ||
             primary(p.feed) === menu.id ||
             (menu.id === "today" && p.date >= today) ||
             "g:" + groupFor(p.feed) === menu.id),
       )
     : [];
+  async function commitName(id: string, label: string, name: string) {
+    rename("");
+    if (!name || name === label) return;
+    try {
+      if (id.startsWith("g:")) {
+        const group = id.slice(2);
+        await api.renameGroup({ group, name });
+        const replace = (items: string[]) =>
+          items.filter((x) => x !== name).map((x) => (x === group ? name : x));
+        sortGroups(replace(groupOrder));
+        setFold(replace(fold));
+        if (scope === id) setScope("g:" + name);
+        if (positions.current.has(id)) {
+          positions.current.set("g:" + name, positions.current.get(id)!);
+          positions.current.delete(id);
+        }
+      } else if (owner.has(id)) {
+        saveAuthors(
+          authors.map((a) => (a.ids.includes(id) ? { ...a, name } : a)),
+        );
+        return;
+      } else {
+        const f = byId.get(id);
+        if (!f) return;
+        await api.updateFeed({ id, name, group: f.group });
+      }
+      await reload();
+    } catch (e) {
+      toast(errorText(messageOf(e)));
+    }
+  }
+  async function unsubscribe(f: Feed) {
+    try {
+      const expires = await api.removeFeed({ id: f.id, later, undo: true });
+      if (typeof expires === "number")
+        setRemovals((old) => [...old, { id: f.id, name: f.name, expires }]);
+      setEdit(null);
+      await reload();
+      if (
+        scope === f.id ||
+        (scope === "g:" + f.group &&
+          !shown.some((other) => other.id !== f.id && other.group === f.group))
+      )
+        go("all");
+      if (typeof expires !== "number") toast(t("已取消订阅"));
+    } catch (e) {
+      toast(errorText(messageOf(e)));
+    }
+  }
+  useEffect(() => {
+    if (!removals.length) return;
+    const timeout = setTimeout(
+      () => setRemovals((old) => old.filter((r) => r.expires > Date.now())),
+      Math.max(0, removals[0].expires - Date.now()) + 1,
+    );
+    return () => clearTimeout(timeout);
+  }, [removals]);
   function nav(id: string, label: string, icon: React.ReactNode, c = "") {
+    if (renaming === id)
+      return (
+        <input
+          className="rename"
+          autoFocus
+          aria-label={t("重命名")}
+          defaultValue={label}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={(e) => commitName(id, label, e.currentTarget.value.trim())}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape") e.currentTarget.value = label;
+            if (e.key === "Escape" || e.key === "Enter") e.currentTarget.blur();
+          }}
+        />
+      );
     return (
       <button
         key={id}
@@ -1308,7 +1565,8 @@ export function Reader({ api }: { api: ReaderApi }) {
     <main
       ref={main}
       className={[
-        compact ? "compact" : "",
+        edit === "settings" ? "inSettings" : "",
+        layout === "compact" ? "compact" : "",
         !left ? "hideL" : "",
         !right ? "hideR" : "",
         focus ? "focus" : "",
@@ -1382,6 +1640,12 @@ export function Reader({ api }: { api: ReaderApi }) {
                         labelFor(f.id) ?? f.name,
                         <Avatar f={f} />,
                         "child",
+                      )}
+                      {mutedFeed(f.id) && (
+                        <BellOff
+                          className="mutedIcon"
+                          aria-label={en ? "Muted" : "已静音"}
+                        />
                       )}
                       <Icon
                         i={Pin}
@@ -1518,7 +1782,18 @@ export function Reader({ api }: { api: ReaderApi }) {
             {en ? "↑ " + arrivals + " new" : "↑ " + arrivals + " 条新内容"}
           </button>
         )}
-        <div id="feed" className="scroll" ref={feed}>
+        <div
+          id="feed"
+          className="scroll"
+          ref={feed}
+          onScroll={(e) => {
+            if (!query && e.currentTarget.clientHeight)
+              localStorage.setItem(
+                "dsh-feeds.list." + scope,
+                String(e.currentTarget.scrollTop),
+              );
+          }}
+        >
           {list.slice(0, limit).map((p, i) => (
             <Fragment key={p.id}>
               {scope === "today" &&
@@ -1535,6 +1810,12 @@ export function Reader({ api }: { api: ReaderApi }) {
                   </div>
                 )}
               <Row
+                api={api}
+                layout={
+                  selectedFeed
+                    ? layout
+                    : listLayout(byId.get(p.feed), layouts, compact)
+                }
                 menu={(e) => openMenu(e, ":article", title, p.id)}
                 saved={laterIds.has(p.id)}
                 bookmark={() => toggle(saveLater, later, p.id)}
@@ -1641,6 +1922,25 @@ export function Reader({ api }: { api: ReaderApi }) {
               show={show}
               ask={ask}
               step={step}
+              finishLater={
+                scope === "later" &&
+                windowActive &&
+                !menu &&
+                !edit &&
+                current.seen &&
+                laterIds.has(current.id) &&
+                current.id !== cleared
+                  ? () => {
+                      setCleared(current.id);
+                      saveLater((old) => old.filter((id) => id !== current.id));
+                      toast(
+                        en
+                          ? "Finished · Removed from Read later"
+                          : "已读完，已移出稍后阅读",
+                      );
+                    }
+                  : undefined
+              }
               copy={copy}
               foreign={(value) =>
                 setForeign({
@@ -1719,6 +2019,38 @@ export function Reader({ api }: { api: ReaderApi }) {
                 () => setBulk(!bulk),
                 "⇧⌘A",
               )}
+              {command(
+                Rows3,
+                layout === "compact"
+                  ? en
+                    ? "Standard list"
+                    : "标准列表"
+                  : en
+                    ? "Compact list"
+                    : "紧凑列表",
+                () => setLayout(layout === "compact" ? "standard" : "compact"),
+              )}
+              {selectedFeed &&
+                layouts[scope] &&
+                command(
+                  RefreshCw,
+                  en ? "Reset list style" : "恢复默认列表样式",
+                  () => {
+                    const next = { ...layouts };
+                    delete next[scope];
+                    saveLayouts(next);
+                  },
+                )}
+              {selectedFeed &&
+                layout !== "photos" &&
+                command(Images, en ? "Photo list" : "图片列表", () =>
+                  setLayout("photos"),
+                )}
+              {selectedFeed &&
+                layout === "photos" &&
+                command(Rows3, en ? "Standard list" : "标准列表", () =>
+                  setLayout("standard"),
+                )}
               {command(PanelRight, t("切换详情栏"), () => setRightOpen(!right))}
             </>
           ) : menu.id === ":article" ? (
@@ -1793,6 +2125,8 @@ export function Reader({ api }: { api: ReaderApi }) {
                 {t("标记为已读")}
                 <small>{unread.length}</small>
               </button>
+              {(menuFeed || menu.id.startsWith("g:")) &&
+                command(Pencil, t("重命名"), () => rename(menu.id))}
               {menuFeed &&
                 command(
                   Layers,
@@ -1807,20 +2141,64 @@ export function Reader({ api }: { api: ReaderApi }) {
                 )}
               {menuFeed &&
                 (owner.get(menuFeed.id)?.ids || [menuFeed.id]).map((id) => (
-                  <button
-                    key={id}
-                    role="menuitem"
-                    onClick={() => {
-                      setMenu(null);
-                      setEdit(byId.get(id) ?? null);
-                    }}
-                  >
-                    <Settings />
-                    {t("管理订阅")}
-                    {owner.has(menuFeed.id)
-                      ? " · " + platform(byId.get(id)!, en)
-                      : ""}
-                  </button>
+                  <Fragment key={id}>
+                    {mutedFeed(id)
+                      ? command(
+                          BellOff,
+                          (en ? "Unmute" : "取消静音") +
+                            (owner.has(id) ? " · " + byId.get(id)!.name : ""),
+                          () => setMuted({ ...muted, [id]: 0 }),
+                        )
+                      : [7, 0].map((days) => (
+                          <Fragment key={days}>
+                            {command(
+                              BellOff,
+                              (days
+                                ? en
+                                  ? "Mute for 7 days"
+                                  : "静音 7 天"
+                                : en
+                                  ? "Mute indefinitely"
+                                  : "永久静音") +
+                                (owner.has(id)
+                                  ? " · " + byId.get(id)!.name
+                                  : ""),
+                              () =>
+                                setMuted({
+                                  ...muted,
+                                  [id]: days
+                                    ? Date.now() + days * 86400000
+                                    : Number.MAX_SAFE_INTEGER,
+                                }),
+                            )}
+                          </Fragment>
+                        ))}
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setMenu(null);
+                        setEdit(byId.get(id) ?? null);
+                      }}
+                    >
+                      <Settings />
+                      {t("管理订阅")}
+                      {owner.has(menuFeed.id)
+                        ? " · " + platform(byId.get(id)!, en)
+                        : ""}
+                    </button>
+                    <button
+                      role="menuitem"
+                      className="error"
+                      onClick={() => {
+                        setMenu(null);
+                        unsubscribe(byId.get(id)!);
+                      }}
+                    >
+                      <MinusCircle />
+                      {t("取消订阅")}
+                      {owner.has(menuFeed.id) ? " · " + byId.get(id)!.name : ""}
+                    </button>
+                  </Fragment>
                 ))}
             </>
           )}
@@ -1850,12 +2228,12 @@ export function Reader({ api }: { api: ReaderApi }) {
         edit && (
           <Form
             feeds={feeds}
-            later={later}
+            unsubscribe={unsubscribe}
             font={font}
             setFont={setFont}
             compact={compact}
             setCompact={setCompact}
-            reload={reload}
+            reload={() => reload(edit === "settings")}
             api={api}
             prefs={prefs}
             groups={[
@@ -1872,8 +2250,27 @@ export function Reader({ api }: { api: ReaderApi }) {
           />
         )
       )}
-      {(msg || undo.length > 0) && (
+      {(removals.length > 0 || msg || undo.length > 0) && (
         <div id="msg" role="status">
+          {removals.map((r) => (
+            <div key={r.expires + r.id}>
+              {t("已取消订阅")} · {r.name}{" "}
+              <button
+                onClick={async () => {
+                  try {
+                    await api.restoreFeed({ id: r.id, expires: r.expires });
+                    await reload();
+                  } catch (e) {
+                    toast(errorText(messageOf(e)));
+                  } finally {
+                    setRemovals((old) => old.filter((x) => x !== r));
+                  }
+                }}
+              >
+                {en ? "Undo" : "撤销"}
+              </button>
+            </div>
+          ))}
           {undo.length ? (
             <>
               {en

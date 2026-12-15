@@ -49,7 +49,7 @@ Browser feeds only capture what the profile page shows. Sites can limit access, 
 ## Catch up without losing your place
 
 - Paste an X post or a numeric Weibo profile or post link into **Add feed**. Check the detected account and preview before you confirm.
-- Open **Reading settings → Browser accounts** to check a platform or sign in again. The status reflects the last fetch. Keep the dialog open and quit the dedicated Chrome after signing in to retry all feeds on that platform.
+- Open **Reading settings → Browser accounts** to check a platform or sign in again. The status reflects the last fetch. Keep the settings page open and quit the dedicated Chrome after signing in to retry all feeds on that platform.
 - New posts wait behind a **↑ new** button while you read. Click it to jump to the top. Switching feeds also shows the latest posts.
 - After marking a feed, group, or list as read, click **Undo** within eight seconds to restore just the posts that were unread.
 - Open a photo and use the arrow keys or swipe to browse. Choose **Expand** to scroll through a tall image. Some profiles only expose a cover photo. Videos without a direct stream open on the original site.
@@ -64,6 +64,16 @@ Click the translation icon above a post, or select just the sentence you’re st
 
 You can also select a passage and ask DeepSeek about it. Feeds appends the passage to a chat draft. You decide when to send it.
 
+Choose **Compact list** in the list’s **⋯** menu to hide article summaries and limit titles and short posts to two lines. Choose **Standard list** to switch back.
+
+Feeds remembers your last source, selected post and reading position on this device. Settings save automatically. Use **Back** or **Esc** to return to the reader. Light and dark colors follow DSH.
+
+- Pick a list style from **⋯** while viewing a feed. Its choice also applies in mixed lists. Instagram and Xiaohongshu use **Photo list** by default. Click a cover to browse the images included in the post.
+- Choose **Read full article** to fetch a public page in the reader. Feeds extracts text, links and media locally and caches the result. If a page requires sign-in or hides its text, the original link is still available.
+- Right-click a feed to mute it for seven days or indefinitely. Muted feeds keep refreshing and stay available directly, in Starred and in Read Later. Their posts stop appearing in combined lists and unread counts.
+- **Subscription health** in Reading settings lists sign-in problems, failed requests and feeds with no successful refresh for seven days.
+- In **Read later**, a read post leaves the queue after the end stays visible for three seconds. It stays open until you move on. Stars are preserved.
+
 ## A few shortcuts
 
 | Key | Action |
@@ -75,7 +85,7 @@ You can also select a passage and ask DeepSeek about it. Feeds appends the passa
 | F / Esc | Enter focus mode / leave it |
 | R | Refresh |
 
-Right-click a feed or group to mark it read. Drag feeds between groups or drag the column dividers to make more room for the article.
+Right-click a feed or group to rename it or mark it read. **Unsubscribe** removes the feed immediately. Click **Undo** within eight seconds to restore it with its history. After that, only starred posts and posts saved for later are kept. Drag feeds between groups or drag the column dividers to make more room for the article.
 
 <details>
 <summary>Reading history, filters, and refresh timing</summary>

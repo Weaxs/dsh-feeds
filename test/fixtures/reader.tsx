@@ -22,6 +22,10 @@ const article = {
   id: "a",
   feed: "abc",
   social: demo,
+  image: demo ? "https://example.org/one" : undefined,
+  href: location.search.includes("layout")
+    ? "https://example.org/post"
+    : undefined,
   title: "文章",
   excerpt: "这是一篇中文文章",
   date: Date.now(),
@@ -39,6 +43,29 @@ const state = (window.state = {
 window.marks = [];
 window.requests = [];
 const api: Partial<ReaderApi> = {
+  saveOptions: async (prefs) => {
+    Object.assign(state.prefs, prefs);
+    return true;
+  },
+  renameGroup: async ({ group, name }) => {
+    state.feeds.forEach((f) => {
+      if (f.group === group) f.group = name;
+    });
+    return true;
+  },
+  updateFeed: async ({ id, name }) => {
+    state.feeds.find((f) => f.id === id)!.name = name;
+    return true;
+  },
+  removeFeed: async ({ id }) => {
+    state.feeds = state.feeds.filter((f) => f.id !== id);
+    return Date.now() + 8000;
+  },
+  restoreFeed: async () => {
+    state.feeds = [feed, { ...feed, id: "other", name: "Second" }];
+    return true;
+  },
+  fullText: async () => ({ ...article, body: [{ text: "Expanded article" }] }),
   models: async () => ({ options: [], current: null, failed: [] }),
   loginX: async ({ kind }) => {
     window.calls.push(kind);

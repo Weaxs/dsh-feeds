@@ -37,7 +37,56 @@ function parse(s: string) {
 }
 const text = (v: unknown) => decodeHTML(val(v));
 const clean = (t: string) => t.replace(/\s+/g, " ").trim();
-function blocks(html: string, base: string) {
+export function extractArticle(html: string, base: string) {
+  const root = parseDocument(html);
+  const articles: HtmlNode[] = [],
+    mains: HtmlNode[] = [],
+    paragraphs: HtmlNode[] = [];
+  function scan(node: HtmlNode, depth: number) {
+    const a = node.attribs || {};
+    if (
+      depth > 100 ||
+      /^(nav|aside|header|footer|form|script|style|noscript|button|iframe|svg|dialog|template)$/.test(
+        node.name || "",
+      ) ||
+      a.hidden !== undefined ||
+      a["aria-hidden"] === "true" ||
+      /^(navigation|banner|complementary|contentinfo)$/.test(a.role)
+    )
+      return false;
+    if (node.children)
+      node.children = node.children.filter((c) => scan(c, depth + 1));
+    if (
+      node.name === "article" ||
+      a.itemprop === "articleBody" ||
+      /(?:^| )(?:entry-content|post-content|article-body)(?: |$)/.test(a.class)
+    )
+      articles.push(node);
+    else if (node.name === "main" || a.role === "main") mains.push(node);
+    else if (node.name === "p") paragraphs.push(node);
+    return true;
+  }
+  scan(root, 0);
+  const candidates = articles.length
+    ? articles
+    : mains.length
+      ? mains
+      : paragraphs.length >= 3
+        ? [{ type: "root", children: paragraphs }]
+        : [];
+  let best: Block[] = [],
+    size = 0;
+  for (const node of candidates.slice(0, 40)) {
+    const body = blocks(node, base);
+    const length = body.reduce((n, b) => n + (b.text?.length || 0), 0);
+    if (length > size) {
+      size = length;
+      best = body;
+    }
+  }
+  return best;
+}
+function blocks(html: string | HtmlNode, base: string) {
   let out: Block[] = [],
     buf = "";
   let anchors: NonNullable<Block["anchors"]> = [];
@@ -93,7 +142,7 @@ function blocks(html: string, base: string) {
     if (/^h[1-6]$/.test(name) && out[start]?.text) out[start].heading = true;
     if (name === "blockquote") for (const b of out.slice(start)) b.quote = true;
   }
-  walk(parseDocument(html));
+  walk(typeof html === "string" ? parseDocument(html) : html);
   flush();
   return out;
 }

@@ -11,7 +11,7 @@ type ClientContext = {
     dshFeeds: Record<
       string,
       (
-        input: object,
+        input?: object,
       ) => Promise<{ ok: boolean; error?: { message: string }; value: unknown }>
     >;
   };
@@ -32,12 +32,12 @@ import { Language } from "./i18n.ts";
 import { useSyncExternalStore, useLayoutEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { FeedsIcon } from "./FeedsIcon.tsx";
-import { methods } from "./common.ts";
+import { methods, noRequest } from "./common.ts";
 import { Reader } from "./reader.tsx";
 import css from "./style.css";
 const pkg = "dsh-feeds",
   service = "dshFeeds";
-export const inject = ["slots", "layout", "remote", "locale"];
+export const inject = ["slots", "layout", "remote", "locale", "theme"];
 const codec = {
   mode: "strict",
   typeSymbol: pkg + "#json",
@@ -62,7 +62,9 @@ export async function apply(ctx: ClientContext) {
       namespace: service,
       method,
       invocation: { kind: "direct" },
-      parameters: [{ name: "request", wire: "request", source: "json", codec }],
+      parameters: noRequest.has(method)
+        ? []
+        : [{ name: "request", wire: "request", source: "json", codec }],
       result: { mode: "src-json" },
       cancellation: { parameter: "signal" },
     })),
@@ -72,7 +74,9 @@ export async function apply(ctx: ClientContext) {
       methods.map((method) => [
         method,
         async (request = {}) => {
-          const res = await scope.remote.dshFeeds[method](request);
+          const res = noRequest.has(method)
+            ? await scope.remote.dshFeeds[method]()
+            : await scope.remote.dshFeeds[method](request);
           if (!res.ok) throw Error(res.error?.message || "订阅服务调用失败");
           return res.value;
         },
@@ -108,12 +112,17 @@ export async function apply(ctx: ClientContext) {
   });
 }
 function Panel({
+  useTheme,
   api,
   locale,
 }: {
+  useTheme: (
+    select: (s: { active: { colorScheme: string } }) => string,
+  ) => string;
   api: ReaderApi;
   locale: ClientContext["locale"];
 }) {
+  const scheme = useTheme((s) => s.active.colorScheme);
   const lang =
     useSyncExternalStore(
       (cb) => locale.subscribe(cb),
@@ -141,6 +150,7 @@ function Panel({
     <div
       ref={ref}
       lang={lang}
+      data-scheme={scheme}
       style={{
         height: "100%",
         width: "100%",

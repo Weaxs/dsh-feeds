@@ -401,3 +401,64 @@ test("changing the inherited model invalidates filter decisions", async (t) => {
   assert.ok(updated.ruleScope);
   assert.notEqual(updated.ruleScope, snapshot.ruleScope);
 });
+
+test("remote parameter counts match the client, including no-argument calls", async () => {
+  const { methods, noRequest } = await import("../src/common.ts");
+  for (const method of methods)
+    assert.equal(
+      Feeds.prototype[method].length,
+      noRequest.has(method) ? 0 : 1,
+      method,
+    );
+});
+
+test("rename a group together without merging existing groups", async () => {
+  host.store.save({ ...f, url: "https://example.org/other" }, [], true);
+  host.store.save(
+    { ...f, url: "https://example.org/third", group: "Other" },
+    [],
+    true,
+  );
+  await assert.rejects(host.renameGroup({ group: "Tech", name: "Other" }));
+  await host.renameGroup({ group: "Tech", name: " New " });
+  assert.deepEqual(
+    host.store.feeds().map((f) => f.group),
+    ["New", "New", "Other"],
+  );
+});
+
+test("unsubscribe can be undone with original read state, expiry keeps saved posts only", async () => {
+  await host.mark({ ids: ["id1"], key: "seen", value: true });
+  const expires = await host.removeFeed({ id, later: ["id2"], undo: true });
+  assert.equal(host.store.feeds().length, 0);
+  assert.equal(typeof expires, "number");
+  await host.restoreFeed({ id, expires: Number(expires) });
+  assert.equal(host.store.entries().find((p) => p.id === "id1")?.seen, 1);
+  const deadline = await host.removeFeed({ id, later: ["id2"], undo: true });
+  await assert.rejects(
+    host.restoreFeed({ id, expires: Number(deadline) - 10 }),
+  );
+  host.store.expireRemovals(Number(deadline) + 1);
+  assert.deepEqual(
+    host.store.entries().map((p) => p.id),
+    ["id2"],
+  );
+  await assert.rejects(host.restoreFeed({ id, expires: Number(deadline) }));
+});
+
+test("the saved full article reopens until the source changes", async () => {
+  const { hash } = await import("../src/feed.ts");
+  const item = host.store.detail("id1");
+  const body = [{ text: "Extended story" }];
+  host.store.db
+    .prepare("INSERT INTO originals VALUES(?,?,?,?)")
+    .run(
+      item.id,
+      hash(item.bodyHash, item.href),
+      hash(body),
+      JSON.stringify(body),
+    );
+  assert.deepEqual((await host.article({ id: item.id })).body, body);
+  host.store.save(f, [{ ...first, href: "https://example.org/change" }]);
+  assert.deepEqual((await host.article({ id: item.id })).body, first.body);
+});

@@ -166,6 +166,35 @@ test(
       await page.goto("http://localhost:9123/?demo&" + lang);
       await page.addScriptTag({ content: outputFiles[0].text });
       await page.locator(".photos button").first().waitFor();
+      const grip = await page.locator("#g1").boundingBox();
+      assert.ok(grip);
+      await page.mouse.move(grip.x, grip.y + grip.height - 24);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + 60, grip.y + grip.height - 24, {
+        steps: 4,
+      });
+      await page.mouse.up();
+      assert.ok((await page.locator("#g1").boundingBox())!.x > grip.x + 50);
+      for (const [selector, name] of [
+        [".groupName", "Notes"],
+        [".feedLine", "Writer"],
+      ]) {
+        await page.locator(selector).first().click({ button: "right" });
+        await page
+          .getByRole("menuitem", { name: lang === "zh" ? "重命名" : "Rename" })
+          .click();
+        await page.locator(".rename").fill(name);
+        await page.keyboard.press("Enter");
+        await page.locator(selector).first().getByText(name).waitFor();
+      }
+      await page.locator("aside footer button").click();
+      await page.setViewportSize({ width: 390, height: 680 });
+      await page
+        .locator(".settingsPage")
+        .evaluate((el) => (el.scrollTop = el.scrollHeight));
+      assert.ok((await page.locator(".settingsTop").boundingBox())!.y < 30);
+      await page.locator(".settingsTop .link").click();
+      await page.setViewportSize({ width: 1250, height: 680 });
       await page.locator("aside footer button").click();
       await page
         .getByText(lang === "zh" ? "需重新登录" : "Sign-in required")
@@ -175,6 +204,11 @@ test(
         .getByText(lang === "zh" ? "可访问" : "Accessible", { exact: true })
         .waitFor();
       await page.keyboard.press("Escape");
+      await page.locator(".feedLine").last().click({ button: "right" });
+      await page.locator(".feedMenu .error").click();
+      await page.locator(".feedLine").nth(1).waitFor({ state: "detached" });
+      await page.locator("#msg button").click();
+      await page.locator(".feedLine").nth(1).waitFor();
       await page.locator("aside header button").click();
       await page
         .locator(".box input")
@@ -269,5 +303,126 @@ test(
     await page.keyboard.press("j");
     await page.getByRole("heading", { name: "Story 80" }).waitFor();
     assert.equal(await page.locator("#feed .row.sel").count(), 1);
+  },
+);
+
+test(
+  "list styles, photo gallery, mute, reading settings and Read Later survive navigation",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles } = await build({
+      entryPoints: ["test/fixtures/reader.tsx"],
+      jsx: "automatic",
+      loader: { ".css": "text" },
+      bundle: true,
+      write: false,
+    });
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    for (const search of ["?demo&en", "?layout"]) {
+      const page = await browser.newPage({
+        viewport: { width: 1250, height: 680 },
+      });
+      page.setDefaultTimeout(3000);
+      await page.route("http://localhost:9123/**", (r) =>
+        r.fulfill({
+          contentType: "text/html",
+          body: '<div id="app" style="height:94vh"></div>',
+        }),
+      );
+      await page.goto("http://localhost:9123/" + search);
+      const mount = async () => {
+        await page.addScriptTag({ content: outputFiles[0].text });
+        await page.locator("#feed .row").waitFor();
+      };
+      await mount();
+      const height = () =>
+        page.locator("#feed .row").evaluate((el) => el.clientHeight);
+      const normal = await height();
+      await page.locator("aside footer button").click();
+      await page.locator(".settingsPage input[type=checkbox]").first().check();
+      await page.locator(".settingsTop .link").click();
+      await page.locator("main.compact").waitFor();
+      const compact = await height();
+      assert.ok(compact < normal * 0.8);
+      await page.reload();
+      await mount();
+      assert.equal(await height(), compact);
+      await page.locator("section header button").last().click();
+      await page
+        .getByRole("menuitem", {
+          name: search.includes("demo") ? "Standard list" : "标准列表",
+        })
+        .click();
+      assert.equal(await height(), normal);
+      await page.locator(".feedLine .nav").first().click();
+      if (search.includes("demo")) {
+        await page.locator("section header button").last().click();
+        await page.getByRole("menuitem", { name: "Photo list" }).click();
+        await page.locator(".cover").click();
+        await page.getByText("1 / 3", { exact: true }).waitFor();
+        await page.keyboard.press("ArrowRight");
+        assert.equal(await page.locator(".photoCount").innerText(), "2 / 3");
+        await page.keyboard.press("Escape");
+        await page.reload();
+        await mount();
+        await page.locator(".cover").waitFor();
+        await page.locator(".feedLine").first().click({ button: "right" });
+        await page.getByRole("menuitem", { name: "Mute for 7 days" }).click();
+        await page.locator(".mutedIcon").waitFor();
+        await page.locator("#nav .nav").first().click();
+        assert.equal(await page.locator("#feed .row").count(), 0);
+        await page.locator(".feedLine .nav").first().click();
+        await page.locator("#feed .row").waitFor();
+      } else {
+        await page
+          .locator("#app")
+          .evaluate((el) => el.setAttribute("data-scheme", "dark"));
+        assert.equal(
+          await page
+            .locator("main")
+            .evaluate((el) => getComputedStyle(el).colorScheme),
+          "dark",
+        );
+        await page.locator(".meta .link").click();
+        await page.getByText("Expanded article").first().waitFor();
+        await page.locator("aside footer button").click();
+        await page.locator(".settingsPage select").first().selectOption("21");
+        await page.locator(".settingsPage select").nth(2).selectOption("ja");
+        await page.keyboard.press("Escape");
+        await page.locator(".settingsPage").waitFor({ state: "detached" });
+        assert.equal(
+          await page.evaluate(() => window.state.prefs.target),
+          "ja",
+        );
+        assert.equal(
+          await page
+            .locator(".page")
+            .evaluate((el) => getComputedStyle(el).getPropertyValue("--size")),
+          "21px",
+        );
+        await page.locator("#feed .rowSave").click();
+        await page.locator("#nav .nav").nth(2).click();
+        await page.locator("#feed .row").click();
+        await page.locator("article header .lucide-star").click();
+        await page
+          .locator("#reader")
+          .evaluate((el) => (el.scrollTop = el.scrollHeight));
+        await page
+          .locator("#msg")
+          .getByText(/已读完/)
+          .waitFor({ timeout: 6000 });
+        assert.equal(await page.locator("#feed .row").count(), 1);
+        assert.equal(
+          await page.evaluate(() => localStorage.getItem("dsh-feeds.later")),
+          "[]",
+        );
+        assert.equal(await page.locator("#feed .row .star").count(), 1);
+      }
+      await page.close();
+    }
   },
 );

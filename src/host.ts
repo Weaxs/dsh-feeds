@@ -24,7 +24,13 @@ import {
   webUrl,
   needs,
 } from "./common.ts";
-import { hash, parseFeed, readOPML, exportOPML } from "./feed.ts";
+import {
+  extractArticle,
+  hash,
+  parseFeed,
+  readOPML,
+  exportOPML,
+} from "./feed.ts";
 import { translationParts } from "./reading.ts";
 import { download } from "./net.ts";
 import { XReader } from "./x.ts";
@@ -67,6 +73,7 @@ export default class Feeds extends TypertRemoteService {
         if (running || this.stopped) return;
         running = true;
         try {
+          this.store.expireRemovals();
           await this.refresh({ auto: true });
         } catch (e) {
           if (!this.stopped)
@@ -431,6 +438,21 @@ export default class Feeds extends TypertRemoteService {
   async exportFeeds() {
     return exportOPML(this.store.feeds());
   }
+  async renameGroup(request: { group: string; name: string }) {
+    const name = request.name.trim();
+    if (!name) throw Error("分组名称不能为空");
+    if (
+      name !== request.group &&
+      this.store.feeds().some((f) => f.group === name)
+    )
+      throw Error("分组已存在");
+    this.store.db
+      .prepare(
+        "UPDATE feeds SET category=? WHERE category=? AND id NOT IN (SELECT feed FROM archived)",
+      )
+      .run(name, request.group);
+    return true;
+  }
   async updateFeed(request: {
     id: string;
     name: string;
@@ -450,14 +472,58 @@ export default class Feeds extends TypertRemoteService {
         .run(id, validMode(request.mode));
     return true;
   }
-  async removeFeed(request: { id: string; later?: string[] }) {
+  async restoreFeed(request: { id: string; expires: number }) {
+    this.store.restore(request.id, request.expires);
+    return true;
+  }
+  async removeFeed(request: { id: string; later?: string[]; undo?: boolean }) {
+    if (request.undo) {
+      const deadline = this.store.stageRemoval(request.id, request.later ?? []);
+      setTimeout(() => {
+        if (this.stopped || !this.store.db.isOpen) return;
+        try {
+          this.store.expireRemovals();
+          this.flagRevision++;
+        } catch (e) {
+          console.warn("dsh-feeds cleanup", errorText(e));
+        }
+      }, 8001).unref();
+      return deadline;
+    }
     const { id } = request;
     this.store.unsubscribe(id, request.later ?? []);
     return true;
   }
+  async fullText(request: { id: string }) {
+    const item = this.store.detail(request.id);
+    if (!item.href) throw Error("无法提取全文");
+    const cached = this.store.original(item.id);
+    if (cached.bodyHash !== item.bodyHash) return cached;
+    const body = extractArticle(await download(item.href), item.href);
+    if (
+      !body.length ||
+      body.map((b) => b.text).join("").length <
+        Math.max(60, item.excerpt.length)
+    )
+      throw Error("无法提取全文");
+    if (this.stopped) throw Error("请重试");
+    const latest = this.store.detail(item.id);
+    if (latest.bodyHash !== item.bodyHash || latest.href !== item.href)
+      throw Error("请重试");
+    const bodyHash = hash(body);
+    this.store.db
+      .prepare("INSERT OR REPLACE INTO originals VALUES(?,?,?,?)")
+      .run(
+        item.id,
+        hash(item.bodyHash, item.href),
+        bodyHash,
+        JSON.stringify(body),
+      );
+    return { ...item, body, bodyHash };
+  }
   async article(request: { id: string }) {
     const { id } = request;
-    return this.store.detail(id);
+    return this.store.original(id);
   }
   async mark(request: { ids: string[]; key: "seen" | "star"; value: boolean }) {
     const { ids, key, value } = request;
@@ -524,7 +590,9 @@ export default class Feeds extends TypertRemoteService {
     const skip = skipSameLanguage && request.selection === undefined;
     const route = model || this.current();
     if (!route) throw Error("请先在 DSH 设置默认模型");
-    const item = this.store.detail(id);
+    const item = request.bodyHash
+      ? this.store.original(id, request.bodyHash)
+      : this.store.detail(id);
     if (request.bodyHash && item.bodyHash !== request.bodyHash)
       throw Error("请重试");
     const selection = request.selection;

@@ -1,9 +1,9 @@
 import { platform } from "./extras.tsx";
 import type { Model, Preferences, ReaderApi, Feed } from "./types.ts";
-import { detect } from "./flow.ts";
+import { detect, health } from "./flow.ts";
 import { useCopy, messageOf } from "./i18n.ts";
 import { useState, useEffect, useRef } from "react";
-import { X, RefreshCw, Download, Upload } from "lucide-react";
+import { ArrowLeft, X, RefreshCw, Download, Upload } from "lucide-react";
 import {
   browserIssues,
   browserTypes,
@@ -14,7 +14,7 @@ import {
 } from "./common.ts";
 export function Form({
   feeds,
-  later,
+  unsubscribe,
   api,
   reload,
   close,
@@ -28,7 +28,7 @@ export function Form({
   setCompact,
 }: {
   feeds: Feed[];
-  later: string[];
+  unsubscribe: (feed: Feed) => Promise<void>;
   api: ReaderApi;
   reload: () => Promise<void>;
   close: () => void;
@@ -45,8 +45,12 @@ export function Form({
   const { t, en, errorText } = useCopy();
   const settings = dialog === "settings",
     adding = dialog === "add";
-  const [fontDraft, setFontDraft] = useState(font),
-    [compactDraft, setCompactDraft] = useState(compact);
+  const issues = feeds.filter((f) => health(f));
+  const [saving, setSaving] = useState(false),
+    [saveError, setSaveError] = useState("");
+  const queue = useRef(Promise.resolve()),
+    version = useRef(0),
+    failedSave = useRef(false);
   const [kind, K] = useState("auto"),
     [mode, setMode] = useState(edit?.mode || "inherit"),
     [existing, setExisting] = useState(""),
@@ -61,22 +65,55 @@ export function Form({
     [waiting, setWaiting] = useState(false),
     [busy, B] = useState(false),
     [error, E] = useState(""),
-    [opts, O] = useState(prefs),
+    [opts, draft] = useState(prefs),
     [models, M] = useState<{
       current?: Model | null;
       options: (Model & { label: string })[];
       failed: string[];
     }>(),
-    [confirm, setConfirm] = useState(false);
+    [modelError, setModelError] = useState("");
+  function O(next: Preferences) {
+    draft(next);
+    if (!settings) return;
+    const seq = ++version.current;
+    setSaving(true);
+    failedSave.current = false;
+    setSaveError("");
+    queue.current = queue.current.then(async () => {
+      try {
+        await api.saveOptions(next);
+        if (seq === version.current) await reload();
+      } catch (e) {
+        if (seq === version.current) {
+          failedSave.current = true;
+          setSaveError(errorText(messageOf(e)));
+        }
+      } finally {
+        if (seq === version.current) setSaving(false);
+      }
+    });
+  }
+  async function back() {
+    if (busy) return;
+    if (!settings || saveError) {
+      close();
+      return;
+    }
+    await queue.current;
+    if (!failedSave.current) close();
+  }
   const file = useRef<HTMLInputElement>(null),
     entry = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) close();
+      if (e.key === "Escape" && !busy) {
+        if (settings) (e.composedPath()[0] as HTMLElement)?.blur?.();
+        void back();
+      }
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
-  }, [busy, close]);
+  }, [busy, saveError, close]);
   async function run(fn: () => Promise<unknown>) {
     B(true);
     E("");
@@ -90,12 +127,12 @@ export function Form({
   }
   function load() {
     M(undefined);
+    setModelError("");
     api
       .models()
       .then(M)
       .catch((e) => {
-        M({ options: [], failed: [] });
-        E(messageOf(e));
+        setModelError(messageOf(e));
       });
   }
   useEffect(() => {
@@ -166,7 +203,7 @@ export function Form({
       P(undefined);
       setExisting("");
       setRefreshed(false);
-      setConfirm(false);
+
       setWaiting(true);
     });
   }
@@ -232,10 +269,8 @@ export function Form({
   async function save() {
     const selectedGroup = group ?? customGroup.trim();
     if (settings) {
-      await api.saveOptions(opts);
-      setFont(fontDraft);
-      setCompact(compactDraft);
-      return finish(null, t("设置已保存"));
+      O(opts);
+      return;
     }
     if (edit) {
       await api.updateFeed({ id: edit.id, name, group: selectedGroup, mode });
@@ -263,36 +298,287 @@ export function Form({
   }
   return (
     <div
-      className="overlay"
+      className={settings ? "settingsPage" : "overlay"}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) close();
+        if (!settings && e.target === e.currentTarget && !busy) close();
       }}
     >
       <form
-        role="dialog"
+        role={settings ? "region" : "dialog"}
+        aria-label={settings ? t("阅读设置") : undefined}
         className="box"
-        onChange={() => setConfirm(false)}
+
         onSubmit={(e) => {
           e.preventDefault();
           if (!busy && !waiting) run(save);
         }}
       >
-        <div className="flex">
-          <h2>
-            {settings ? t("阅读设置") : adding ? t("添加订阅") : t("管理订阅")}
-          </h2>
-          <button
-            type="button"
-            className="push icon"
-            disabled={busy}
-            onClick={close}
-            title={t("关闭")}
-          >
-            <X />
-          </button>
-        </div>
+        {settings ? (
+          <div className="flex settingsTop">
+            <button
+              type="button"
+              className="link"
+              autoFocus
+              disabled={busy}
+              onClick={back}
+            >
+              <ArrowLeft />
+              {t("返回")}
+            </button>
+            <h2>{t("阅读设置")}</h2>
+            <span className="push sm" role="status">
+              {saving ? (
+                en ? (
+                  "Saving…"
+                ) : (
+                  "保存中…"
+                )
+              ) : saveError ? (
+                <button type="button" className="error" onClick={() => O(opts)}>
+                  {saveError} · {t("重试")}
+                </button>
+              ) : en ? (
+                "Auto-save"
+              ) : (
+                "自动保存"
+              )}
+            </span>
+          </div>
+        ) : (
+          <div className="flex">
+            <h2>{adding ? t("添加订阅") : t("管理订阅")}</h2>
+            <button
+              type="button"
+              className="push icon"
+              disabled={busy}
+              onClick={close}
+              title={t("关闭")}
+            >
+              <X />
+            </button>
+          </div>
+        )}
         {settings ? (
           <>
+            <h3>{en ? "Reading" : "阅读"}</h3>
+            <label>
+              {en ? "Text size" : "正文字号"}
+              <select
+                value={font}
+                onChange={(e) => setFont(Number(e.target.value))}
+              >
+                {[15, 17, 19, 21].map((n) => (
+                  <option key={n} value={n}>
+                    {n}px
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="option">
+              <input
+                type="checkbox"
+                checked={compact}
+                onChange={(e) => setCompact(e.target.checked)}
+              />
+              {en ? "Compact list" : "紧凑列表"}
+            </label>
+            <p className="sm">
+              {en
+                ? "Hide summaries and show up to two lines per post. Individual feed styles take priority."
+                : "隐藏文章摘要，标题和动态最多显示两行。单个订阅在「⋯」中选择的样式优先。"}
+            </p>
+            <h3>{en ? "Translation" : "翻译"}</h3>
+            <label>
+              {t("翻译模型")}{" "}
+              <button
+                type="button"
+                className="link"
+                onClick={load}
+                title={t("刷新模型列表")}
+              >
+                <RefreshCw />
+              </button>
+              <select
+                value={selected}
+                onChange={(e) => {
+                  let [provider, model] = JSON.parse(e.target.value || "[]");
+                  O({ ...opts, model: model ? { provider, model } : null });
+                }}
+              >
+                <option value="">
+                  {t("跟随 DSH 默认模型")}
+                  {current ? " · " + current.model : ""}
+                </option>
+                {selected &&
+                  !options.some(
+                    (m) =>
+                      m.provider === opts.model?.provider &&
+                      m.model === opts.model?.model,
+                  ) && (
+                    <option value={selected}>
+                      {opts.model?.model}
+                      {t("（未加载）")}
+                    </option>
+                  )}
+                {options.map((m) => (
+                  <option
+                    key={m.provider + ":" + m.model}
+                    value={JSON.stringify([m.provider, m.model])}
+                  >
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="sm">
+              {modelError ? (
+                <span className="error" role="alert">
+                  {errorText(modelError)}
+                </span>
+              ) : models ? (
+                (en
+                  ? options.length +
+                    (options.length === 1
+                      ? " model available"
+                      : " models available")
+                  : "已获取 " + options.length + " 个模型") +
+                (models.failed.length
+                  ? (en ? ". Failed to load " : "，加载失败：") +
+                    models.failed.join(en ? ", " : "、")
+                  : "")
+              ) : (
+                t("正在读取 DSH 模型…")
+              )}
+            </p>
+            <label>
+              {t("目标语言")}
+              <select
+                value={opts.target}
+                onChange={(e) => O({ ...opts, target: e.target.value })}
+              >
+                {Object.entries(targets).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {t(v)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={opts.auto}
+                onChange={(e) => O({ ...opts, auto: e.target.checked })}
+              />{" "}
+              {t("自动翻译")}
+            </label>
+            <p className="sm">
+              {t(
+                "需要翻译的文本会发送到所选模型，可能产生费用。关闭自动翻译后，仍可点正文顶部的翻译图标手动翻译。",
+              )}
+            </p>
+            {opts.auto && (
+              <div className="options">
+                {option("list", t("列表标题和摘要"))}
+                {option("body", t("可见正文"))}
+              </div>
+            )}
+            <details>
+              <summary>{t("翻译偏好")}</summary>
+              <label>
+                {en ? "Translation placement" : "译文位置"}
+                <select
+                  value={opts.above ? "above" : "below"}
+                  onChange={(e) =>
+                    O({ ...opts, above: e.target.value === "above" })
+                  }
+                >
+                  <option value="below">
+                    {en ? "Below original" : "原文下方"}
+                  </option>
+                  <option value="above">
+                    {en ? "Above original" : "原文上方"}
+                  </option>
+                </select>
+              </label>
+              {option("skip", t("跳过目标语言内容"))}
+              {option("cache", t("在本机缓存译文"))}
+              <p className="sm">{t("可在管理订阅中单独设置自动翻译范围。")}</p>
+            </details>
+            <h3>{en ? "Subscriptions and refresh" : "订阅与刷新"}</h3>
+            {option("background", t("DSH 运行时在后台自动刷新"))}
+            <p className="sm">
+              {t("RSS 和 RSSHub 每 30 分钟，浏览器来源每小时。")}
+            </p>
+            {opts.background &&
+              option(
+                "backgroundX",
+                en
+                  ? "Refresh X in the background (Chrome may briefly appear)"
+                  : "后台刷新 X（专用 Chrome 可能短暂出现）",
+              )}
+            <details>
+              <summary>{t("内容过滤和去重")}</summary>
+              {option("dedupe", t("合并相同链接或相同长标题"))}
+              <label>
+                {t("智能过滤规则")}
+                <textarea
+                  rows={3}
+                  value={opts.rules || ""}
+                  onChange={(e) => draft({ ...opts, rules: e.target.value })}
+                  onBlur={() => {
+                    if (opts.rules !== prefs.rules) O(opts);
+                  }}
+                  placeholder={t("例如：隐藏抽奖，突出显示关于 AI 的文章")}
+                />
+              </label>
+              <p className="sm">
+                {t(
+                  "留空关闭。填写后，当前列表的来源、标题和摘要将发送给所选模型，可能计费。隐藏内容可恢复查看。",
+                )}
+              </p>
+            </details>
+            <h3>{en ? "Subscription health" : "订阅健康"}</h3>
+            {!issues.length && (
+              <p className="sm">{en ? "No issues detected" : "暂未发现异常"}</p>
+            )}
+            {issues.map((f) => (
+              <div key={f.id} className="connection">
+                <div>
+                  <strong>{f.name}</strong>
+                  <div className="sm">
+                    {health(f) === "login"
+                      ? en
+                        ? "Sign in again"
+                        : "需要重新登录"
+                      : health(f) === "stale"
+                        ? en
+                          ? "No successful refresh in 7 days"
+                          : "超过 7 天未成功刷新"
+                        : errorText(f.error)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="link push"
+                  disabled={busy || waiting}
+                  onClick={() =>
+                    health(f) === "login"
+                      ? login(f.kind)
+                      : run(async () => {
+                          const errors = await api.refresh({ ids: [f.id] });
+                          await reload();
+                          if (errors.length) throw Error(errors[0]);
+                        })
+                  }
+                >
+                  {health(f) === "login"
+                    ? en
+                      ? "Sign in"
+                      : "登录"
+                    : t("重试")}
+                </button>
+              </div>
+            ))}
             {connected.length > 0 && (
               <div className="connections">
                 <b>{en ? "Browser accounts" : "平台登录管理"}</b>
@@ -359,173 +645,17 @@ export function Form({
                 )}
               </div>
             )}
-            <label>
-              {en ? "Text size" : "正文字号"}
-              <select
-                value={fontDraft}
-                onChange={(e) => setFontDraft(Number(e.target.value))}
-              >
-                {[15, 17, 19, 21].map((n) => (
-                  <option key={n} value={n}>
-                    {n}px
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="option">
-              <input
-                type="checkbox"
-                checked={compactDraft}
-                onChange={(e) => setCompactDraft(e.target.checked)}
-              />
-              {en ? "Compact list" : "紧凑列表"}
-            </label>
-            <label>
-              {t("翻译模型")}{" "}
-              <button
-                type="button"
-                className="link"
-                onClick={load}
-                title={t("刷新模型列表")}
-              >
-                <RefreshCw />
-              </button>
-              <select
-                value={selected}
-                onChange={(e) => {
-                  let [provider, model] = JSON.parse(e.target.value || "[]");
-                  O({ ...opts, model: model ? { provider, model } : null });
-                }}
-              >
-                <option value="">
-                  {t("跟随 DSH 默认模型")}
-                  {current ? " · " + current.model : ""}
-                </option>
-                {selected &&
-                  !options.some(
-                    (m) =>
-                      m.provider === opts.model?.provider &&
-                      m.model === opts.model?.model,
-                  ) && (
-                    <option value={selected}>
-                      {opts.model?.model}
-                      {t("（未加载）")}
-                    </option>
-                  )}
-                {options.map((m) => (
-                  <option
-                    key={m.provider + ":" + m.model}
-                    value={JSON.stringify([m.provider, m.model])}
-                  >
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="sm">
-              {models
-                ? (en
-                    ? options.length +
-                      (options.length === 1
-                        ? " model available"
-                        : " models available")
-                    : "已获取 " + options.length + " 个模型") +
-                  (models.failed.length
-                    ? (en ? ". Failed to load " : "，加载失败：") +
-                      models.failed.join(en ? ", " : "、")
-                    : "")
-                : t("正在读取 DSH 模型…")}
-            </p>
-            <label>
-              {t("目标语言")}
-              <select
-                value={opts.target}
-                onChange={(e) => O({ ...opts, target: e.target.value })}
-              >
-                {Object.entries(targets).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {t(v)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={opts.auto}
-                onChange={(e) => O({ ...opts, auto: e.target.checked })}
-              />{" "}
-              {t("自动翻译")}
-            </label>
-            <p className="sm">
-              {t(
-                "需要翻译的文本会发送到所选模型，可能产生费用。关闭自动翻译后，仍可点正文顶部的翻译图标手动翻译。",
-              )}
-            </p>
-            {opts.auto && (
-              <div className="options">
-                {option("list", t("列表标题和摘要"))}
-                {option("body", t("可见正文"))}
-              </div>
-            )}
-            <details>
-              <summary>{t("翻译偏好")}</summary>
-              <label>
-                {en ? "Translation placement" : "译文位置"}
-                <select
-                  value={opts.above ? "above" : "below"}
-                  onChange={(e) =>
-                    O({ ...opts, above: e.target.value === "above" })
-                  }
-                >
-                  <option value="below">
-                    {en ? "Below original" : "原文下方"}
-                  </option>
-                  <option value="above">
-                    {en ? "Above original" : "原文上方"}
-                  </option>
-                </select>
-              </label>
-              {option("skip", t("跳过目标语言内容"))}
-              {option("cache", t("在本机缓存译文"))}
-              <p className="sm">{t("可在管理订阅中单独设置自动翻译范围。")}</p>
-            </details>
-            {option("background", t("DSH 运行时在后台自动刷新"))}
-            <p className="sm">
-              {t("RSS 和 RSSHub 每 30 分钟，浏览器来源每小时。")}
-            </p>
-            {opts.background &&
-              option(
-                "backgroundX",
-                en
-                  ? "Refresh X in the background (Chrome may briefly appear)"
-                  : "后台刷新 X（专用 Chrome 可能短暂出现）",
-              )}
-            <details>
-              <summary>{t("内容过滤和去重")}</summary>
-              {option("dedupe", t("合并相同链接或相同长标题"))}
-              <label>
-                {t("智能过滤规则")}
-                <textarea
-                  rows={3}
-                  value={opts.rules || ""}
-                  onChange={(e) => O({ ...opts, rules: e.target.value })}
-                  placeholder={t("例如：隐藏抽奖，突出显示关于 AI 的文章")}
-                />
-              </label>
-              <p className="sm">
-                {t(
-                  "留空关闭。填写后，当前列表的来源、标题和摘要将发送给所选模型，可能计费。隐藏内容可恢复查看。",
-                )}
-              </p>
-            </details>
+            <h3>{en ? "Sources and backup" : "订阅源与备份"}</h3>
             <label>
               {t("RSSHub 实例地址")}
               <input
                 type="url"
                 required
                 value={opts.hub}
-                onChange={(e) => O({ ...opts, hub: e.target.value })}
+                onChange={(e) => draft({ ...opts, hub: e.target.value })}
+                onBlur={() => {
+                  if (opts.hub !== prefs.hub) O(opts);
+                }}
               />
             </label>
             <p className="sm">
@@ -891,39 +1021,40 @@ export function Form({
                 type="button"
                 className="error"
                 disabled={busy || waiting}
-                onClick={() =>
-                  confirm
-                    ? run(async () => {
-                        await api.removeFeed({ id: edit.id, later });
-                        await finish("all", t("已取消订阅"));
-                      })
-                    : setConfirm(true)
-                }
+                onClick={() => run(() => unsubscribe(edit))}
               >
-                {confirm
-                  ? en
-                    ? "Confirm unsubscribe · Keep starred and saved posts only"
-                    : "再次点击取消订阅，仅保留收藏和稍后阅读"
-                  : t("取消订阅")}
+                {t("取消订阅")}
               </button>
             )}
           </>
         )}
-        {error && <div className="error">{errorText(error)}</div>}
-        <div className="flex">
-          <button
-            className="primary push"
-            disabled={busy || waiting || !!existing}
+        {error && (
+          <div
+            role="alert"
+            className="error"
+            ref={(el) => {
+              el?.scrollIntoView({ block: "nearest" });
+            }}
           >
-            {busy
-              ? t("处理中…")
-              : adding
-                ? preview
-                  ? t("确认订阅")
-                  : t("预览订阅")
-                : t("保存")}
-          </button>
-        </div>
+            {errorText(error)}
+          </div>
+        )}
+        {!settings && (
+          <div className="flex">
+            <button
+              className="primary push"
+              disabled={busy || waiting || !!existing}
+            >
+              {busy
+                ? t("处理中…")
+                : adding
+                  ? preview
+                    ? t("确认订阅")
+                    : t("预览订阅")
+                  : t("保存")}
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );

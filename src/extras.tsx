@@ -179,6 +179,7 @@ export function Selection({
       const lines = await api.translatePost({
         id: p.id,
         selection: selected.text,
+        bodyHash: p.bodyHash,
       });
       if (lines.length !== 1)
         throw Error(

@@ -239,12 +239,20 @@ export const methods = [
   "addFeed",
   "refresh",
   "updateFeed",
+  "renameGroup",
   "removeFeed",
+  "restoreFeed",
   "mark",
   "article",
+  "fullText",
   "models",
   "saveOptions",
   "translatePost",
   "importFeeds",
   "exportFeeds",
 ] as const;
+export const noRequest = new Set<(typeof methods)[number]>([
+  "models",
+  "loginOpen",
+  "exportFeeds",
+]);

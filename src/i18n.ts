@@ -1,6 +1,12 @@
 import { createContext, useContext } from "react";
 export const Language = createContext("zh");
 export const english: Record<string, string> = {
+  分组名称不能为空: "Enter a group name",
+  分组已存在: "This group already exists",
+  撤销已过期: "Undo expired",
+  无法提取全文: "Could not extract the article",
+  重命名: "Rename",
+  返回: "Back",
   标记为已读: "Mark as read",
   "未发现 RSS 或 Atom 链接，请填写订阅地址":
     "No RSS or Atom link found. Enter the feed URL.",
