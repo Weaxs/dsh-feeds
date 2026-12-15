@@ -108,7 +108,11 @@ tests, DSH Web, and desktop checks.
 
 ## Releases
 
-Default to a patch release (increment the third number) unless a minor or major bump is requested. Skip withdrawn versions such as v0.2.0.
+For a routine release, increment only the third number (patch), for example
+`0.1.1` → `0.1.2`. A minor release changes the second number and requires
+explicit human confirmation of the target version before tagging or publishing.
+A general request to publish a new version authorizes a patch release only.
+Skip withdrawn versions such as `0.2.0`.
 
 Keep the source package private. Omit the root version from both package.json
 and package-lock.json. Local builds generate a development version in dist/.
