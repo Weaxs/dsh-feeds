@@ -16,6 +16,21 @@ export function detect(input: string, manual = "auto") {
   const h = u?.hostname.replace(/^(www|m|mobile)\./, "") ?? "",
     p = u?.pathname || "";
   let kind = manual;
+  if (
+    ["auto", "xBrowser", "x"].includes(kind) &&
+    ["twitter.com", "x.com"].includes(h) &&
+    !u?.username &&
+    !u?.password &&
+    !u?.port
+  ) {
+    const profile = p.match(
+      /^\/(\w+)(?:\/status\/\d+(?:\/(?:photo|video)\/\d+)?|\/media|\/with_replies)?\/?$/,
+    );
+    if (profile) {
+      value = "@" + profile[1];
+      if (kind === "auto") kind = "xBrowser";
+    }
+  }
   if (kind === "auto" && h === "instagram.com") kind = "instagramBrowser";
   if (kind === "auto") {
     kind = value.startsWith("rsshub://")
@@ -35,7 +50,7 @@ export function detect(input: string, manual = "auto") {
                 : "rss";
   }
   if (kind === "weiboBrowser" && h === "weibo.com")
-    value = p.match(/^\/(?:u\/)?(\d+)\/?$/)?.[1] || value;
+    value = p.match(/^\/(?:u\/)?(\d+)(?:\/[\w]+)?\/?$/)?.[1] || value;
   if (kind === "zhihuBrowser" && h === "zhihu.com" && p.startsWith("/people/"))
     value = p.split("/")[2];
   if (

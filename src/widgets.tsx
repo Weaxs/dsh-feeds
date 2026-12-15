@@ -69,12 +69,28 @@ export function Gallery({
   index: number;
   set: (index: number | null) => void;
 }) {
-  const { t } = useCopy();
-  const move = (n: number) => set((index + n + images.length) % images.length);
+  const { t, en } = useCopy();
+  const modal = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = modal.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  const [expanded, expand] = useState(false);
+  const [failed, fail] = useState(false);
+  const touch = useRef<number | null>(null);
+  const move = (n: number) => {
+    expand(false);
+    fail(false);
+    set((index + n + images.length) % images.length);
+  };
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (["ArrowLeft", "ArrowRight", "Escape"].includes(e.key)) {
         e.stopPropagation();
+        e.preventDefault();
+      }
+      if (e.key === "Escape") {
         set(null);
       }
       if (e.key === "ArrowRight") move(1);
@@ -84,7 +100,13 @@ export function Gallery({
     return () => window.removeEventListener("keydown", key, true);
   }, [index]);
   return (
-    <div className="overlay gallery" role="dialog" onClick={() => set(null)}>
+    <dialog
+      ref={modal}
+      className="overlay gallery"
+      onKeyDown={(e) => e.stopPropagation()}
+      onCancel={() => set(null)}
+      onClick={() => set(null)}
+    >
       <button aria-label={t("关闭")} className="exit">
         <X />
       </button>
@@ -99,11 +121,49 @@ export function Gallery({
           <ChevronLeft />
         </button>
       )}
-      <img
-        src={images[index]}
-        referrerPolicy="no-referrer"
-        onClick={(e) => e.stopPropagation()}
-      />
+      <span className="photoCount">
+        {index + 1} / {images.length}
+      </span>
+      <div
+        key={index}
+        className={"photoViewport" + (expanded ? " expanded" : "")}
+        onTouchStart={(e) => {
+          touch.current = e.touches.length === 1 ? e.touches[0].clientX : null;
+        }}
+        onTouchEnd={(e) => {
+          if (!expanded && touch.current !== null && images.length > 1) {
+            const dx = e.changedTouches[0].clientX - touch.current;
+            if (Math.abs(dx) > 55) move(dx < 0 ? 1 : -1);
+          }
+          touch.current = null;
+        }}
+      >
+        {failed ? (
+          <span>{en ? "Image unavailable" : "图片不可用"}</span>
+        ) : (
+          <img
+            src={images[index]}
+            referrerPolicy="no-referrer"
+            alt={(en ? "Photo " : "图片 ") + (index + 1)}
+            onError={() => fail(true)}
+            onClick={(e) => {
+              e.stopPropagation();
+              expand(!expanded);
+            }}
+          />
+        )}
+      </div>
+      {!failed && (
+        <button
+          className="zoomPhoto"
+          onClick={(e) => {
+            e.stopPropagation();
+            expand(!expanded);
+          }}
+        >
+          {expanded ? (en ? "Fit" : "适应窗口") : en ? "Expand" : "展开大图"}
+        </button>
+      )}
       {images.length > 1 && (
         <button
           aria-label={t("下一张")}
@@ -115,7 +175,7 @@ export function Gallery({
           <ChevronRight />
         </button>
       )}
-    </div>
+    </dialog>
   );
 }
 export function More({ load }: { load: () => void }) {

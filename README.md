@@ -46,6 +46,14 @@ Install Google Chrome on the machine running DSH. Open the dedicated Chrome wind
 
 Browser feeds only capture what the profile page shows. Sites can limit access, omit older posts, or change their layout. If a source pauses, open its warning and retry manually. To use [RSSHub](https://docs.rsshub.app/) instead, choose a supported route under **Advanced** before subscribing. The public instance can reject requests. Set your own instance in **Reading settings**. Feeds keeps your choice on refresh.
 
+## Catch up without losing your place
+
+- Paste an X post or a numeric Weibo profile or post link into **Add feed**. Check the detected account and preview before you confirm.
+- Open **Reading settings → Browser accounts** to check a platform or sign in again. The status reflects the last fetch. Keep the dialog open and quit the dedicated Chrome after signing in to retry all feeds on that platform.
+- New posts wait behind a **↑ new** button while you read. Click it to jump to the top. Switching feeds also shows the latest posts.
+- After marking a feed, group, or list as read, click **Undo** within eight seconds to restore just the posts that were unread.
+- Open a photo and use the arrow keys or swipe to browse. Choose **Expand** to scroll through a tall image. Some profiles only expose a cover photo. Videos without a direct stream open on the original site.
+
 ## Read in another language
 
 Click the translation icon above a post, or select just the sentence you’re stuck on. By default, the translation sits below the original. You can change the placement, target language, and model in **Reading settings**. The interface follows DSH’s English or Chinese setting independently.
@@ -73,7 +81,7 @@ Right-click a feed or group to mark it read. Drag feeds between groups or drag t
 <summary>Reading history, filters, and refresh timing</summary>
 
 - Opening a post marks it read. In the regular view, the first post also counts as read after about eight seconds of focused reading. In unread-only mode, open a post to mark it read.
-- On first import, dated posts older than 24 hours start as read. Unsubscribing deletes that feed’s articles and translations.
+- On first import, dated posts older than 24 hours start as read. Unsubscribing keeps starred posts, posts on this device’s Read Later list, and their cached translations. Other posts from that feed are deleted. Subscribe again to reconnect saved posts.
 - Duplicate grouping and AI filtering are optional. A filter sends source names, titles, and excerpts to your model. Starred and saved posts stay visible. Clear the rule to stop filtering.
 - Feeds checks RSS and RSSHub every 30 minutes and browser sources hourly while the DSH host is running. X may briefly open a minimized Chrome window. You can switch off background refresh for X or for all sources. Quitting DSH pauses refresh.
 

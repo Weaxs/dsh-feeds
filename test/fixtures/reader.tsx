@@ -1,3 +1,5 @@
+import { Language } from "../../src/i18n.ts";
+import { browserIssues } from "../../src/common.ts";
 import { defaultPreferences } from "../../src/common.ts";
 import type { ReaderApi } from "../../src/types.ts";
 
@@ -5,19 +7,21 @@ import { createRoot } from "react-dom/client";
 import { Reader } from "../../src/reader.tsx";
 import css from "../../src/style.css";
 const root = document.querySelector("#app")!.attachShadow({ mode: "open" });
+const demo = location.search.includes("demo");
 const feed = {
   id: "abc",
   name: "Example",
-  kind: "rss",
+  kind: demo ? "xBrowser" : "rss",
   url: "http://example.org",
   group: "Blog",
   updated: 0,
   attempt: 0,
-  error: "",
+  error: demo ? browserIssues.login : "",
 };
 const article = {
   id: "a",
   feed: "abc",
+  social: demo,
   title: "文章",
   excerpt: "这是一篇中文文章",
   date: Date.now(),
@@ -29,20 +33,42 @@ const article = {
 const state = (window.state = {
   revision: "1",
   posts: [article],
-  feeds: [feed],
+  feeds: demo ? [feed, { ...feed, id: "other", name: "Second" }] : [feed],
   prefs: { ...defaultPreferences, list: false, background: false },
 });
 window.marks = [];
 window.requests = [];
 const api: Partial<ReaderApi> = {
+  models: async () => ({ options: [], current: null, failed: [] }),
+  loginX: async ({ kind }) => {
+    window.calls.push(kind);
+    return true;
+  },
+  loginOpen: async () => false,
+  preview: async ({ kind }) => {
+    window.calls.push(kind ?? "");
+    return {
+      url: "https://x.com/sample",
+      count: 1,
+      name: "@sample",
+      titles: ["Post"],
+    };
+  },
   snapshot: async () => structuredClone(state),
   article: async ({ id }) => ({
     ...state.posts.find((p) => p.id === id)!,
-    body: [
-      { text: "这是一段很长的中文内容。".repeat(4) },
-      { text: "First English paragraph" },
-      ...Array.from({ length: 35 }, (_, i) => ({ text: "Paragraph " + i })),
-    ],
+    body: demo
+      ? [
+          { text: "Photo story" },
+          ...["one", "two", "three"].map((n) => ({
+            image: "https://example.org/" + n,
+          })),
+        ]
+      : [
+          { text: "这是一段很长的中文内容。".repeat(4) },
+          { text: "First English paragraph" },
+          ...Array.from({ length: 35 }, (_, i) => ({ text: "Paragraph " + i })),
+        ],
   }),
   mark: async (req) => {
     window.marks.push(req);
@@ -53,9 +79,22 @@ const api: Partial<ReaderApi> = {
     return Array(32).fill("翻译");
   },
 };
+window.calls = [];
+Object.assign(api, {
+  refresh: async ({ ids }: { ids: string[] }) => {
+    window.calls.push(ids.join(","));
+    state.feeds.forEach((f) => {
+      f.error = "";
+      f.updated = Date.now();
+    });
+    return [];
+  },
+});
 createRoot(root).render(
   <>
     <style>{css}</style>
-    <Reader api={api as ReaderApi} />
+    <Language.Provider value={location.search.includes("en") ? "en" : "zh"}>
+      <Reader api={api as ReaderApi} />
+    </Language.Provider>
   </>,
 );

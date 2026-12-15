@@ -327,3 +327,19 @@ test("manual and scheduled refresh share additions and errors, and a stale respo
     service.store.db.close();
   }
 });
+
+test("saved posts remain searchable without exporting or refreshing an unsubscribed feed", async () => {
+  await host.mark({ ids: ["id1"], key: "star", value: true });
+  await host.removeFeed({ id, later: ["id2"] });
+  assert.equal(
+    JSON.parse(await tools.feeds_search({ state: "starred" }))[0].source,
+    f.name,
+  );
+  assert.equal((await host.article({ id: "id2" })).title, first.title);
+  assert.ok(!(await host.exportFeeds()).includes(f.url));
+  assert.deepEqual(await host.refresh({ ids: [id], report: true }), {
+    updated: 0,
+    added: 0,
+    errors: [],
+  });
+});

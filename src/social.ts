@@ -8,6 +8,7 @@ type SocialCard = {
   date?: number | string;
   duration?: string;
   image?: string;
+  images?: string[];
 };
 type NotePage = {
   noteCard?: { noteId: string; time: number; lastUpdateTime?: number };
@@ -119,6 +120,15 @@ export function visibleCards(nodes: Element[], kind: string): SocialCard[] {
         ),
       title: title?.innerText?.trim() || "",
       image,
+      images:
+        kind === "weiboBrowser"
+          ? Array.from(
+              node.querySelectorAll<HTMLImageElement>(
+                '[class*="picture"] img,[class*="woo-picture"] img,[class*="media"] img',
+              ),
+              (img) => img.currentSrc || img.src,
+            )
+          : undefined,
       date,
     };
   });
@@ -132,7 +142,7 @@ export function socialFeed(
 ): ParsedFeed {
   const items = new Map();
   for (const p of posts) {
-    if (!p.href || !(p.text || p.title)) continue;
+    if (!p.href || !(p.text || p.title || p.images?.length)) continue;
     let u;
     try {
       u = new URL(p.href, url);
@@ -173,19 +183,33 @@ export function socialFeed(
       u.pathname = "/explore/" + note[1];
     } else continue;
     const href = "https://" + h + u.pathname;
-    const image = (kind === "instagramBrowser"
-      ? /^https:\/\/[\w.-]+\.(?:cdninstagram\.com|fbcdn\.net)\//
-      : /^https:\/\/[\w.-]+\.xhscdn\.com\//
-    ).test(p.image ?? "")
-      ? p.image
-      : "";
+    const photos =
+      kind === "weiboBrowser"
+        ? [
+            ...new Set(
+              p.images?.filter((src) =>
+                /^https:\/\/[\w.-]+\.sinaimg\.cn\//.test(src),
+              ),
+            ),
+          ]
+        : [];
+    const image =
+      photos[0] ||
+      ((kind === "instagramBrowser"
+        ? /^https:\/\/[\w.-]+\.(?:cdninstagram\.com|fbcdn\.net)\//
+        : /^https:\/\/[\w.-]+\.xhscdn\.com\//
+      ).test(p.image ?? "")
+        ? p.image
+        : "");
     const zh = kind === "zhihuBrowser";
     const original = p.text || p.title || "";
     const content = zh
       ? original.replace(/\s*阅读全文[\s\u200b]*$/u, "")
       : original;
-    const body: Block[] = [{ text: content }];
-    if (image) body.unshift({ image });
+    if (!content && !image) continue;
+    const body: Block[] = content ? [{ text: content }] : [];
+    if (photos.length) body.push(...photos.map((image) => ({ image })));
+    else if (image) body.unshift({ image });
     const date =
       typeof p.date === "number"
         ? Number.isFinite(p.date) && p.date > 0 && p.date <= Date.now()
@@ -200,6 +224,9 @@ export function socialFeed(
       date,
       social: true,
       duration: p.duration,
+      video:
+        (kind === "instagramBrowser" && u.pathname.startsWith("/reel/")) ||
+        !!p.duration,
       title: p.title || original.slice(0, 60),
       excerpt: content.slice(0, 600),
       body,
@@ -228,6 +255,12 @@ export async function readSocial(
     .catch(() => {});
   if (await page.getByText(/当前网络存在风险|安全限制|请完成安全验证/).count())
     throw Error(browserIssues.limited);
+  if (
+    /^\/(?:accounts\/login|login|signin|passport)(?:[./]|$)/.test(
+      new URL(page.url()).pathname,
+    )
+  )
+    throw Error(browserIssues.login);
   if (
     new URL(page.url()).origin !== new URL(url).origin ||
     (kind === "instagramBrowser"

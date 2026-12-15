@@ -1218,3 +1218,96 @@ img.avatar.siteIcon {
   border-radius: 18%;
   object-fit: contain;
 }
+.arrivals {
+  justify-content: center;
+  padding: 7px 12px;
+  background: #407aff12;
+  color: var(--blue);
+  font-weight: 600;
+}
+#msg button {
+  color: #badaff;
+  font-weight: 600;
+  padding: 3px 8px;
+}
+.connections,
+.recognition {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.photo {
+  display: block;
+  width: 100%;
+}
+.photo[hidden] {
+  display: none;
+}
+.photos {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 1em 0;
+}
+.photos.pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.photos .photo img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  margin: 0;
+}
+dialog.gallery {
+  position: fixed;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  margin: 0;
+  padding: 48px 6px;
+  gap: 2px;
+}
+.photoViewport {
+  height: 100%;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  overscroll-behavior: contain;
+}
+.photoViewport img {
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  cursor: zoom-in;
+}
+.photoViewport.expanded img {
+  max-width: none;
+  max-height: none;
+  min-width: 100%;
+  height: auto;
+  align-self: flex-start;
+  cursor: zoom-out;
+}
+.photoCount,
+.zoomPhoto {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.photoCount {
+  top: 16px;
+}
+.zoomPhoto {
+  bottom: 6px;
+}

@@ -118,9 +118,11 @@ export default class Feeds extends TypertRemoteService {
           state,
           offset,
         }) => {
-          const feeds = new Map(this.store.feeds().map((f) => [f.id, f.name]));
+          const feeds = new Map(
+            this.store.feeds(true).map((f) => [f.id, f.name]),
+          );
           const groups = new Map(
-            this.store.feeds().map((f) => [f.id, f.group]),
+            this.store.feeds(true).map((f) => [f.id, f.group]),
           );
           const skip = Math.max(0, parseInt(offset ?? "0") || 0);
           return JSON.stringify(
@@ -203,7 +205,7 @@ export default class Feeds extends TypertRemoteService {
     );
   }
   async snapshot(request?: { revision?: string }) {
-    const feeds = this.store.feeds();
+    const feeds = this.store.feeds(true);
     const prefs = this.store.prefs;
     const revision = hash(
       feeds,
@@ -343,6 +345,14 @@ export default class Feeds extends TypertRemoteService {
   }
   async refreshOne(f: Feed, auto: boolean) {
     const db = this.store.db;
+    if (
+      !db
+        .prepare(
+          "SELECT 1 FROM feeds WHERE id=? AND id NOT IN (SELECT feed FROM archived)",
+        )
+        .get(f.id)
+    )
+      return;
     const attempt = Date.now();
     try {
       const claimed = db
@@ -418,9 +428,9 @@ export default class Feeds extends TypertRemoteService {
         .run(id, validMode(request.mode));
     return true;
   }
-  async removeFeed(request: { id: string }) {
+  async removeFeed(request: { id: string; later?: string[] }) {
     const { id } = request;
-    this.store.db.prepare("DELETE FROM feeds WHERE id=?").run(id);
+    this.store.unsubscribe(id, request.later ?? []);
     return true;
   }
   async article(request: { id: string }) {
@@ -602,7 +612,7 @@ export default class Feeds extends TypertRemoteService {
     if (!rules) return {};
     const route = model || this.current();
     if (!route) throw Error("请先在 DSH 设置默认模型");
-    const feeds = new Map(this.store.feeds().map((f) => [f.id, f.name]));
+    const feeds = new Map(this.store.feeds(true).map((f) => [f.id, f.name]));
     const result: Record<string, string> = {},
       pending = [],
       db = this.store.db;

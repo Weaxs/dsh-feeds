@@ -14,6 +14,7 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS feeds(id TEXT PRIMARY KEY,url TEXT UNIQUE,name TEXT,category TEXT,kind TEXT,error TEXT DEFAULT '',updated INTEGER DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS archived(feed TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE);
  CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY,feed TEXT REFERENCES feeds(id) ON DELETE CASCADE,info TEXT,body TEXT,date INTEGER,seen INTEGER DEFAULT 0,star INTEGER DEFAULT 0);
  CREATE INDEX IF NOT EXISTS byFeed ON posts(feed,date);
  CREATE TABLE IF NOT EXISTS translations(k TEXT PRIMARY KEY,post TEXT REFERENCES posts(id) ON DELETE CASCADE,result TEXT);
@@ -37,29 +38,63 @@ export class Store {
       .prepare("INSERT OR REPLACE INTO settings VALUES(1,?)")
       .run(JSON.stringify(p));
   }
-  feeds() {
+  unsubscribe(id: string, later: string[]) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db
+        .prepare(
+          "DELETE FROM posts WHERE feed=? AND star=0 AND id NOT IN (SELECT value FROM json_each(?))",
+        )
+        .run(id, JSON.stringify(later));
+      if (this.db.prepare("SELECT 1 FROM posts WHERE feed=?").get(id)) {
+        this.db.prepare("INSERT OR IGNORE INTO archived VALUES(?)").run(id);
+        this.db.prepare("UPDATE meta SET attempt=0 WHERE feed=?").run(id);
+      } else this.db.prepare("DELETE FROM feeds WHERE id=?").run(id);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  feeds(includeArchived = false) {
     return this.db
       .prepare(
-        'SELECT id,url,name,category AS "group",kind,error,updated,icon,mode,attempt FROM feeds LEFT JOIN meta ON meta.feed=feeds.id ORDER BY feeds.rowid',
+        'SELECT id,url,name,category AS "group",kind,error,updated,icon,mode,attempt,archived.feed IS NOT NULL AS archived FROM feeds LEFT JOIN meta ON meta.feed=feeds.id LEFT JOIN archived ON archived.feed=feeds.id WHERE ? OR archived.feed IS NULL ORDER BY feeds.rowid',
       )
-      .all() as Feed[];
+      .all(Number(includeArchived)) as Feed[];
   }
   save(f: Subscription, entries: Item[], fresh = false) {
     const id = hash(f.url);
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      if (fresh)
+      const restoring =
+        fresh &&
+        this.db.prepare("DELETE FROM archived WHERE feed=?").run(id).changes;
+      if (restoring) {
+        this.db
+          .prepare("UPDATE feeds SET name=?,category=?,kind=? WHERE id=?")
+          .run(f.name, f.group, f.kind, id);
+        this.db
+          .prepare("UPDATE meta SET mode=? WHERE feed=?")
+          .run(f.mode || "inherit", id);
+      } else if (fresh)
         this.db
           .prepare(
             "INSERT INTO feeds(id,url,name,category,kind) VALUES(?,?,?,?,?)",
           )
           .run(id, f.url, f.name, f.group, f.kind);
-      if (!this.db.prepare("SELECT id FROM feeds WHERE id=?").get(id))
+      if (
+        !this.db
+          .prepare(
+            "SELECT id FROM feeds WHERE id=? AND id NOT IN (SELECT feed FROM archived)",
+          )
+          .get(id)
+      )
         throw Error("订阅已移除");
       const now = Date.now(),
-        initial = !this.db
-          .prepare("SELECT 1 FROM posts WHERE feed=? LIMIT 1")
-          .get(id);
+        initial =
+          fresh ||
+          !this.db.prepare("SELECT 1 FROM posts WHERE feed=? LIMIT 1").get(id);
       const stamp = this.db.prepare(
         "INSERT OR IGNORE INTO discovered VALUES(?,?)",
       );

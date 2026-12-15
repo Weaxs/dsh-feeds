@@ -399,6 +399,47 @@ function Detail({
     E,
   );
   const images = blocks.flatMap((b) => (b.image ? [b.image] : []));
+  function photoRun(i: number) {
+    if (blocks[i - 1]?.image) return null;
+    let end = i + 1;
+    while (blocks[end]?.image) end++;
+    const start = blocks.slice(0, i).filter((b) => b.image).length;
+    const count = end - i;
+    const grid = count > 1;
+    return (
+      <div
+        key={i}
+        className={
+          grid ? "photos " + (count === 2 || count === 4 ? "pair" : "") : ""
+        }
+      >
+        {images.slice(start, start + count).map((src, k) => (
+          <button
+            type="button"
+            className="photo"
+            key={k}
+            onClick={() => setZoom(start + k)}
+            aria-label={
+              (en ? "Open photo " : "查看图片 ") +
+              (start + k + 1) +
+              " / " +
+              images.length
+            }
+          >
+            <img
+              alt=""
+              loading="lazy"
+              src={src}
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.alt = en ? "Image unavailable" : "图片不可用";
+              }}
+            />
+          </button>
+        ))}
+      </div>
+    );
+  }
   const text = blocks.map((b) => b.text || "").join(" ");
   useEffect(() => {
     if (data) foreign(parts.some((part) => part.lines.some(Boolean)));
@@ -456,7 +497,12 @@ function Detail({
             target="_blank"
             rel="noopener noreferrer"
           >
-            {t("查看原文")} <ExternalLink size={14} />
+            {p.social && p.video && !blocks.some((b) => b.video)
+              ? en
+                ? "Watch original"
+                : "观看原视频"
+              : t("查看原文")}{" "}
+            <ExternalLink size={14} />
           </a>
         )}
       </div>
@@ -503,16 +549,15 @@ function Detail({
         {data &&
           blocks.map((b, i) =>
             b.image ? (
-              <img
-                key={i}
-                loading="lazy"
-                onClick={() => setZoom(images.indexOf(b.image!))}
-                src={b.image}
-                referrerPolicy="no-referrer"
-                onError={(e) => (e.currentTarget.hidden = true)}
-              />
+              photoRun(i)
             ) : b.video ? (
-              <video key={i} controls preload="none" src={b.video} />
+              <video
+                key={i}
+                controls
+                preload="none"
+                poster={p.image || undefined}
+                src={b.video}
+              />
             ) : b.code ? (
               <pre key={i}>
                 <code>{b.text}</code>
@@ -581,7 +626,7 @@ function Detail({
 }
 export function Reader({ api }: { api: ReaderApi }) {
   const { t, en, errorText } = useCopy();
-  const [data, setData] = useState<Library>({
+  const [data, setData] = useState<Library & { pending?: Set<string> }>({
       feeds: [],
       posts: [],
       prefs: defaultPreferences,
@@ -625,12 +670,14 @@ export function Reader({ api }: { api: ReaderApi }) {
     [focus, setFocusMode] = useState(false),
     [phone, setMobileView] = useState("mobileList"),
     [font, setFont] = usePref("font", 17),
+    [undo, setUndo] = useState<string[]>([]),
     [msg, notify] = useState(""),
     [busy, setBusy] = useState(false),
     [limit, setLimit] = useState(80);
   const main = useRef<HTMLElement>(null),
     feed = useRef<HTMLDivElement>(null),
     reader = useRef<HTMLDivElement>(null),
+    undoTimer = useRef<ReturnType<typeof setTimeout>>(undefined),
     timer = useRef<ReturnType<typeof setTimeout>>(undefined),
     tasks = useRef<TranslateJob[]>([]),
     running = useRef(0),
@@ -641,7 +688,7 @@ export function Reader({ api }: { api: ReaderApi }) {
   const rank = (f: Feed) =>
     order.includes(f.id) ? order.indexOf(f.id) : Infinity;
   const feeds = data.feeds
-    .slice()
+    .filter((f) => !f.archived)
     .sort(
       (a, b) =>
         Number(pins.includes(b.id)) - Number(pins.includes(a.id)) ||
@@ -738,13 +785,25 @@ export function Reader({ api }: { api: ReaderApi }) {
     const id = ++rev.current;
     let d = await api.snapshot({ revision });
     if (id !== rev.current || d.unchanged) return;
-    setData((old) => ({
-      ...d,
-      prefs:
-        JSON.stringify(old.prefs) === JSON.stringify(d.prefs)
-          ? old.prefs
-          : d.prefs,
-    }));
+    setData((old) => {
+      const known = new Set(old.posts.map((p) => p.id));
+      const pending =
+        revision && old.posts.length
+          ? new Set(
+              d.posts
+                .filter((p) => old.pending?.has(p.id) || !known.has(p.id))
+                .map((p) => p.id),
+            )
+          : undefined;
+      return {
+        ...d,
+        pending,
+        prefs:
+          JSON.stringify(old.prefs) === JSON.stringify(d.prefs)
+            ? old.prefs
+            : d.prefs,
+      };
+    });
     if (init) setOverride(null);
   }
   useEffect(() => {
@@ -769,10 +828,11 @@ export function Reader({ api }: { api: ReaderApi }) {
       document.removeEventListener("visibilitychange", syncFocus);
       clearInterval(interval);
       clearTimeout(timer.current);
+      clearTimeout(undoTimer.current);
       tasks.current = [];
     };
   }, []);
-  const byId = new Map(feeds.map((f) => [f.id, f])),
+  const byId = new Map(data.feeds.map((f) => [f.id, f])),
     { today, yesterday } = days(clock),
     { owner, primary, shown } = authorIndex(feeds, authors),
     groupFor = (id: string) => byId.get(primary(id))?.group,
@@ -788,7 +848,7 @@ export function Reader({ api }: { api: ReaderApi }) {
       : !byId.has(scope) || primary(f.id) === primary(scope);
   const counts = new Map();
   for (let p of posts) {
-    if (!p.seen)
+    if (!p.seen && !byId.get(p.feed)?.archived)
       for (let key of [
         primary(p.feed),
         "all",
@@ -810,8 +870,9 @@ export function Reader({ api }: { api: ReaderApi }) {
     }[scope] ||
     labelFor(scope) ||
     (scope.slice(2) === "未分组" ? t("未分组") : scope.slice(2));
-  const candidates = posts.filter(
+  const matching = posts.filter(
     (p) =>
+      (scope === "later" || scope === "star" || !byId.get(p.feed)?.archived) &&
       match(byId.get(p.feed)!) &&
       (scope !== "today" || p.date >= yesterday) &&
       (scope !== "later" || laterIds.has(p.id)) &&
@@ -823,6 +884,10 @@ export function Reader({ api }: { api: ReaderApi }) {
           .toLowerCase()
           .includes(query.toLowerCase())),
   );
+  const candidates = data.pending?.size
+    ? matching.filter((p) => !data.pending?.has(p.id))
+    : matching;
+  const arrivals = matching.length - candidates.length;
   const actions = useRules(
     api,
     prefs,
@@ -903,6 +968,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     setOverride(null);
   }, [last]);
   const reset = () => {
+    setData((old) => (old.pending ? { ...old, pending: undefined } : old));
     setOverride(null);
     setLimit(80);
     setSelectedId("");
@@ -933,6 +999,15 @@ export function Reader({ api }: { api: ReaderApi }) {
       });
     }
   }
+  async function markBatch(items: Article[]) {
+    const ids = items.filter((p) => !p.seen).map((p) => p.id);
+    if (!ids.length) return;
+    if (await mark(new Set(ids), "seen", true)) {
+      clearTimeout(undoTimer.current);
+      setUndo(ids);
+      undoTimer.current = setTimeout(() => setUndo([]), 8000);
+    }
+  }
   async function mark(ids: Set<string>, key: "seen" | "star", value: boolean) {
     if (key === "seen" && ids.has(last))
       manualUnread.current = value ? null : last;
@@ -944,6 +1019,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     }));
     try {
       await api.mark({ ids: [...ids], key, value });
+      return true;
     } catch (e) {
       toast(messageOf(e));
       await reload();
@@ -1061,6 +1137,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     ? posts.filter(
         (p) =>
           !p.seen &&
+          !byId.get(p.feed)?.archived &&
           (menu.id === "all" ||
             primary(p.feed) === menu.id ||
             (menu.id === "today" && p.date >= today) ||
@@ -1407,7 +1484,7 @@ export function Reader({ api }: { api: ReaderApi }) {
                 <button
                   key={days}
                   onClick={() => {
-                    mark(new Set(items.map((p) => p.id)), "seen", true);
+                    markBatch(items);
                     setBulk(false);
                   }}
                 >
@@ -1434,6 +1511,16 @@ export function Reader({ api }: { api: ReaderApi }) {
                 ? "Show filtered"
                 : "查看过滤内容"}{" "}
             · {hidden.length}
+          </button>
+        )}
+        {arrivals > 0 && (
+          <button
+            className="arrivals"
+            onClick={() => {
+              reset();
+            }}
+          >
+            {en ? "↑ " + arrivals + " new" : "↑ " + arrivals + " 条新内容"}
           </button>
         )}
         <div id="feed" className="scroll" ref={feed}>
@@ -1704,7 +1791,7 @@ export function Reader({ api }: { api: ReaderApi }) {
                 disabled={!unread.length}
                 onClick={() => {
                   setMenu(null);
-                  mark(new Set(unread.map((p) => p.id)), "seen", true);
+                  markBatch(unread);
                 }}
               >
                 <CheckCheck />
@@ -1767,6 +1854,8 @@ export function Reader({ api }: { api: ReaderApi }) {
       ) : (
         edit && (
           <Form
+            feeds={feeds}
+            later={later}
             font={font}
             setFont={setFont}
             compact={compact}
@@ -1788,9 +1877,26 @@ export function Reader({ api }: { api: ReaderApi }) {
           />
         )
       )}
-      {msg && (
+      {(msg || undo.length > 0) && (
         <div id="msg" role="status">
-          {errorText(msg)}
+          {undo.length ? (
+            <>
+              {en
+                ? "Marked " + undo.length + " read"
+                : "已标记 " + undo.length + " 篇已读"}{" "}
+              <button
+                onClick={() => {
+                  clearTimeout(undoTimer.current);
+                  setUndo([]);
+                  mark(new Set(undo), "seen", false);
+                }}
+              >
+                {en ? "Undo" : "撤销"}
+              </button>
+            </>
+          ) : (
+            errorText(msg)
+          )}
         </div>
       )}
     </main>

@@ -11,6 +11,7 @@ export type Feed = Subscription & {
   error: string;
   updated: number;
   attempt: number;
+  archived?: number;
 };
 export type Block = {
   text?: string;

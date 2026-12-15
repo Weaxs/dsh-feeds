@@ -2,7 +2,7 @@ import type { Feed, AuthorGroup, ReaderActions } from "./types.ts";
 import { useState, useEffect } from "react";
 import { useCopy, messageOf } from "./i18n.ts";
 import { needs } from "./common.ts";
-export function platform(f: Feed, en: boolean) {
+export function platform(f: Pick<Feed, "kind">, en: boolean) {
   return (
     (
       {
@@ -11,6 +11,9 @@ export function platform(f: Feed, en: boolean) {
         xBrowser: "X",
         x: "X",
         zhihuBrowser: en ? "Zhihu" : "知乎",
+        zhihu: en ? "Zhihu" : "知乎",
+        answers: en ? "Zhihu answers" : "知乎回答",
+        posts: en ? "Zhihu articles" : "知乎文章",
         weiboBrowser: en ? "Weibo" : "微博",
         xhsBrowser: en ? "Xiaohongshu" : "小红书",
         jike: en ? "Jike" : "即刻",

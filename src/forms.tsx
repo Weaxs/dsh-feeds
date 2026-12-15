@@ -1,3 +1,4 @@
+import { platform } from "./extras.tsx";
 import type { Model, Preferences, ReaderApi, Feed } from "./types.ts";
 import { detect } from "./flow.ts";
 import { useCopy, messageOf } from "./i18n.ts";
@@ -12,6 +13,8 @@ import {
   address,
 } from "./common.ts";
 export function Form({
+  feeds,
+  later,
   api,
   reload,
   close,
@@ -24,6 +27,8 @@ export function Form({
   compact,
   setCompact,
 }: {
+  feeds: Feed[];
+  later: string[];
   api: ReaderApi;
   reload: () => Promise<void>;
   close: () => void;
@@ -101,6 +106,15 @@ export function Form({
   const selected = opts.model
     ? JSON.stringify([opts.model?.provider, opts.model?.model])
     : "";
+  const [loginKind, setLoginKind] = useState("");
+  const connected = feeds.filter((f) => Object.hasOwn(browserTypes, f.kind));
+  async function checkPlatform(kind: string) {
+    const ids = connected.filter((f) => f.kind === kind).map((f) => f.id);
+    const errors = await api.refresh({ ids });
+    await reload();
+    if (errors.length) throw Error(errors.join(" · "));
+    setRefreshed(true);
+  }
   const parsed = detect(value, kind === "x" ? xMode : kind);
   const source = parsed.kind;
   const option = (k: keyof Preferences, label: string) => (
@@ -128,13 +142,8 @@ export function Form({
         setWaiting(false);
         if (adding) {
           if (value.trim()) run(previewFeed);
-        } else if (edit) {
-          run(async () => {
-            const errors = await api.refresh({ ids: [edit.id] });
-            await reload();
-            if (errors.length) throw Error(errors[0]);
-            setRefreshed(true);
-          });
+        } else {
+          run(() => checkPlatform(loginKind));
         }
       } catch (e) {
         if (!stopped) {
@@ -148,13 +157,26 @@ export function Form({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [waiting, source, value]);
+  }, [waiting, source, value, loginKind]);
   const [refreshed, setRefreshed] = useState(false);
+  function login(kind: string) {
+    run(async () => {
+      await api.loginX({ kind });
+      setLoginKind(kind);
+      P(undefined);
+      setExisting("");
+      setRefreshed(false);
+      setConfirm(false);
+      setWaiting(true);
+    });
+  }
   const loginButton = waiting ? (
     <div role="status" className="sm">
       {adding
         ? t("退出专用 Chrome 后将自动预览。")
-        : t("请退出专用 Chrome，随后会自动刷新此订阅。")}
+        : en
+          ? "Quit the dedicated Chrome to refresh this platform."
+          : "退出专用 Chrome 后，将自动刷新该平台的订阅。"}
       <button type="button" className="link" onClick={() => setWaiting(false)}>
         {t("停止等待")}
       </button>
@@ -165,16 +187,7 @@ export function Form({
         type="button"
         className="secondary"
         disabled={busy}
-        onClick={() =>
-          run(async () => {
-            await api.loginX({ kind: edit?.kind ?? source });
-            P(undefined);
-            setExisting("");
-            setRefreshed(false);
-            setConfirm(false);
-            setWaiting(true);
-          })
-        }
+        onClick={() => login(edit?.kind ?? source)}
       >
         {adding && !error.includes(browserIssues.login)
           ? t("在 Chrome 中检查访问权限")
@@ -280,6 +293,72 @@ export function Form({
         </div>
         {settings ? (
           <>
+            {connected.length > 0 && (
+              <div className="connections">
+                <b>{en ? "Browser accounts" : "平台登录管理"}</b>
+                <p className="sm">
+                  {en
+                    ? "Based on the last refresh. Signing in checks all feeds on that platform."
+                    : "根据上次刷新判断访问状态。登录后会重新检查该平台的所有订阅。"}
+                </p>
+                {[...new Set(connected.map((f) => f.kind))].map((kind) => {
+                  const sources = connected.filter((f) => f.kind === kind);
+                  const failures = sources.filter((f) => f.error);
+                  const needsLogin = failures.some(
+                    (f) => f.error === browserIssues.login,
+                  );
+                  return (
+                    <div className="connection" key={kind}>
+                      <div>
+                        <strong>{platform({ kind }, en)}</strong> ·{" "}
+                        {sources.length}
+                        <div className="sm">
+                          {waiting && kind === loginKind
+                            ? en
+                              ? "Waiting for Chrome"
+                              : "等待退出 Chrome"
+                            : needsLogin
+                              ? en
+                                ? "Sign-in required"
+                                : "需重新登录"
+                              : failures.length
+                                ? en
+                                  ? failures.length + " failed"
+                                  : failures.length + " 个异常"
+                                : sources.every((f) => f.updated)
+                                  ? en
+                                    ? "Accessible"
+                                    : "可访问"
+                                  : en
+                                    ? "Unchecked"
+                                    : "待检查"}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="link push"
+                        disabled={waiting || busy}
+                        onClick={() => run(() => checkPlatform(kind))}
+                      >
+                        {en ? "Check" : "检查"}
+                      </button>
+                      <button
+                        type="button"
+                        className="link"
+                        disabled={waiting || busy}
+                        onClick={() => login(kind)}
+                      >
+                        {en ? "Sign in" : "登录"}
+                      </button>
+                    </div>
+                  );
+                })}
+                {waiting && loginButton}
+                {refreshed && !error && (
+                  <div role="status">{t("刷新完成")}</div>
+                )}
+              </div>
+            )}
             <label>
               {en ? "Text size" : "正文字号"}
               <select
@@ -500,7 +579,7 @@ export function Form({
             {adding && (
               <>
                 <input
-                  disabled={busy}
+                  disabled={busy || waiting}
                   required
                   autoFocus
                   placeholder={
@@ -569,20 +648,51 @@ export function Form({
                     ))}
                   </div>
                 )}
+                {value.trim() && (
+                  <div className="recognition" role="status">
+                    <strong>
+                      {preview
+                        ? name
+                        : source === "rss"
+                          ? "RSS / Atom"
+                          : source === "hub"
+                            ? "RSSHub"
+                            : platform({ kind: source }, en)}
+                    </strong>
+                    <div className="sm">
+                      {Object.hasOwn(browserTypes, source)
+                        ? (preview
+                            ? platform({ kind: source }, en) + " · "
+                            : "") + "Chrome"
+                        : source === "rss"
+                          ? en
+                            ? "Website or feed"
+                            : "网站或订阅源"
+                          : "RSSHub"}
+                      {preview
+                        ? en
+                          ? " · Preview ready"
+                          : " · 预览成功"
+                        : busy
+                          ? en
+                            ? " · Checking…"
+                            : " · 正在检查…"
+                          : ""}
+                    </div>
+                    {(preview || route) &&
+                      Object.hasOwn(browserTypes, source) && (
+                        <div className="sm">{preview?.url || route}</div>
+                      )}
+                  </div>
+                )}
                 <details className="sourceOptions">
                   <summary>
-                    {value.trim()
-                      ? t(
-                          kinds[source === "xBrowser" ? "x" : source] ||
-                            "RSS / Atom",
-                        )
-                      : t("订阅方式")}{" "}
-                    · {t("高级选项")}
+                    {t("订阅方式")} · {t("高级选项")}
                   </summary>
                   <label>
                     {t("订阅方式")}
                     <select
-                      disabled={busy}
+                      disabled={busy || waiting}
                       value={kind}
                       onChange={(e) => {
                         setWaiting(false);
@@ -784,14 +894,16 @@ export function Form({
                 onClick={() =>
                   confirm
                     ? run(async () => {
-                        await api.removeFeed({ id: edit.id });
+                        await api.removeFeed({ id: edit.id, later });
                         await finish("all", t("已取消订阅"));
                       })
                     : setConfirm(true)
                 }
               >
                 {confirm
-                  ? t("再次点击确认删除该源的文章、收藏与译文")
+                  ? en
+                    ? "Confirm unsubscribe · Keep starred and saved posts only"
+                    : "再次点击取消订阅，仅保留收藏和稍后阅读"
                   : t("取消订阅")}
               </button>
             )}

@@ -129,7 +129,22 @@ export function parseFeed(xml: string, url: string, kind = "rss"): ParsedFeed {
       let image =
         body.find((b) => b.image)?.image || webUrl(text(media?.["@url"]));
       if (image && !image.startsWith("https:")) image = "";
-      if (image && !body.some((b) => b.image)) body.unshift({ image });
+      if (!body.some((b) => b.image)) {
+        const photos = [
+          ...new Set(
+            [...array(e["media:content"]), ...array(e.enclosure)]
+              .filter(
+                (m) =>
+                  m?.["@medium"] === "image" ||
+                  m?.["@type"]?.startsWith("image/"),
+              )
+              .map((m) => webUrl(text(m["@url"]), href || url))
+              .filter((src): src is string => !!src?.startsWith("https:")),
+          ),
+        ];
+        if (photos.length) body.unshift(...photos.map((image) => ({ image })));
+        else if (image) body.unshift({ image });
+      }
       const movie = array(e.enclosure)
         .concat(array(e["media:content"]))
         .find((m) => m?.["@type"]?.startsWith("video/"));

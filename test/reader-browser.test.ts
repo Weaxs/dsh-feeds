@@ -1,5 +1,6 @@
 declare global {
   interface Window {
+    calls: string[];
     active: boolean;
     focusChange: (active: boolean) => void;
     requests: { part: number; offsets: number[] }[];
@@ -91,12 +92,113 @@ test(
     await page.waitForTimeout(140);
     await page.clock.fastForward(3000);
     assert.equal(await page.locator(".headline h1").innerText(), "文章");
-    assert.equal(await page.locator("#feed .row").count(), 2);
+    assert.equal(await page.locator("#feed .row").count(), 1);
     assert.deepEqual(await page.evaluate(() => window.marks), []);
     await page.clock.fastForward(5500);
     assert.deepEqual(await page.evaluate(() => window.marks), [
       { ids: ["a"], key: "seen", value: true },
     ]);
+    await page.locator(".arrivals").click();
+    assert.equal(await page.locator("#feed .row").count(), 2);
+    await page.locator("aside .nav.active").click({ button: "right" });
+    await page.locator('[role="menuitem"]').first().click();
+    await page.locator("#msg button").click();
+    assert.deepEqual(await page.evaluate(() => window.marks.slice(-2)), [
+      { ids: ["b"], key: "seen", value: true },
+      { ids: ["b"], key: "seen", value: false },
+    ]);
     assert.deepEqual(errors, []);
+  },
+);
+
+test(
+  "browser account recovery, smart paste and gallery in both locales",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles } = await build({
+      entryPoints: ["test/fixtures/reader.tsx"],
+      jsx: "automatic",
+      loader: { ".css": "text" },
+      bundle: true,
+      write: false,
+    });
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    for (const lang of ["zh", "en"]) {
+      const page = await browser.newPage({
+        viewport: { width: 1250, height: 680 },
+      });
+      page.setDefaultTimeout(4000);
+      const errors: string[] = [];
+      page.on("pageerror", (err) => errors.push(err.message));
+      await page.route("**/*", (r) =>
+        r.request().resourceType() === "image"
+          ? r.fulfill({
+              contentType: "image/svg+xml",
+              body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="1600"><rect width="240" height="1600" fill="orange"/></svg>',
+            })
+          : r.fulfill({
+              contentType: "text/html",
+              body: '<div id="app" style="height:94vh"></div>',
+            }),
+      );
+      await page.goto("http://localhost:9123/?demo&" + lang);
+      await page.addScriptTag({ content: outputFiles[0].text });
+      await page.locator(".photos button").first().waitFor();
+      await page.locator("aside footer button").click();
+      await page
+        .getByText(lang === "zh" ? "需重新登录" : "Sign-in required")
+        .waitFor();
+      await page.locator(".connection button").last().click();
+      await page
+        .getByText(lang === "zh" ? "可访问" : "Accessible", { exact: true })
+        .waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("aside header button").click();
+      await page
+        .locator(".box input")
+        .first()
+        .evaluate((el) => {
+          const data = new DataTransfer();
+          data.setData("text/plain", "https://x.com/sample/status/123");
+          el.dispatchEvent(
+            new ClipboardEvent("paste", {
+              clipboardData: data,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        });
+      await page.locator(".preview").waitFor();
+      assert.equal(
+        await page.locator(".recognition strong").innerText(),
+        "@sample",
+      );
+      assert.deepEqual(await page.evaluate(() => window.calls), [
+        "xBrowser",
+        "abc,other",
+        "xBrowser",
+      ]);
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 390, height: 680 });
+      await page.locator("#feed .row").first().click();
+      await page.locator(".photos button").nth(1).click();
+      assert.equal(await page.locator(".photoCount").innerText(), "2 / 3");
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await page.locator(".photoCount").innerText(), "3 / 3");
+      await page.locator(".zoomPhoto").click();
+      assert.ok(
+        await page
+          .locator(".photoViewport.expanded")
+          .evaluate((el) => el.scrollHeight > el.clientHeight),
+      );
+      await page.keyboard.press("Escape");
+      await page.locator(".gallery").waitFor({ state: "detached" });
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
   },
 );

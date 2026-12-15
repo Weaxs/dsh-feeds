@@ -106,3 +106,15 @@ test("upgrade a Zhihu question to its answer without losing flags or creating du
   assert.equal(db.entries()[0].href, href + "/answer/456");
   db.db.close();
 });
+
+test("Weibo keeps distinct article photos on the media CDN only", () => {
+  const first = "https://wx1.sinaimg.cn/large/one.jpg",
+    second = "https://wx2.sinaimg.cn/large/two.jpg";
+  const [post] = socialFeed("weiboBrowser", "https://weibo.com/u/123", "Test", [
+    {
+      href: "https://weibo.com/123/abc",
+      images: [first, first, "https://example.org/third", second],
+    },
+  ]).items;
+  assert.deepEqual(post.body, [{ image: first }, { image: second }]);
+});

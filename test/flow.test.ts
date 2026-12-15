@@ -6,6 +6,8 @@ import { Store } from "../src/store.ts";
 import { findFeed } from "../src/discover.ts";
 test("profile and share detection", () => {
   for (const [input, kind] of [
+    ["https://mobile.twitter.com/example/status/123/photo/1?s=1", "xBrowser"],
+    ["https://weibo.com/123/abc", "weiboBrowser"],
     ["https://x.com/example_user", "xBrowser"],
     ["@sample_user", "xBrowser"],
     ["https://m.okjike.com/users/example", "jike"],
@@ -180,4 +182,53 @@ test("Instagram profiles default to Chrome and accept dotted handles in either m
     assert.throws(() => address("instagramBrowser", value));
   }
   assert.equal(detect("@example").kind, "xBrowser");
+});
+
+test("unsubscribe keeps starred and saved content with translations and allows resubscription", () => {
+  const s = new Store(":memory:");
+  const f = {
+    name: "Blog",
+    url: "https://example.org",
+    kind: "rss",
+    group: "Blogs",
+  };
+  const items = ["saved", "star", "discard"].map((id) => ({
+    id,
+    title: id,
+    excerpt: "",
+    date: 1,
+    body: [{ text: id }],
+  }));
+  const id = s.save(f, items, true);
+  s.mark(["star"], "star", true);
+  s.db.exec("INSERT INTO translations VALUES('k','star','result')");
+  s.unsubscribe(id, ["saved"]);
+  assert.deepEqual(s.feeds(), []);
+  assert.equal(s.feeds(true)[0].archived, 1);
+  assert.deepEqual(
+    s.entries().map((p) => p.id),
+    ["saved", "star"],
+  );
+  assert.equal(s.detail("saved").body[0].text, "saved");
+  assert.equal(
+    s.db.prepare("SELECT result FROM translations").get()?.result,
+    "result",
+  );
+  assert.throws(() => s.save(f, items));
+  s.save(f, items, true);
+  assert.equal(s.feeds().length, 1);
+  assert.equal(s.entries().find((p) => p.id === "star")?.star, 1);
+  s.db.close();
+});
+
+test("RSS gallery keeps distinct full photos rather than the thumbnail", async () => {
+  const { parseFeed } = await import("../src/feed.ts");
+  const [post] = parseFeed(
+    '<rss><channel><item><title>Photos</title><media:thumbnail url="https://example.org/thumb"/><media:content type="image/jpeg" url="https://example.org/a"/><media:content medium="image" url="https://example.org/b"/></item></channel></rss>',
+    "https://example.org/feed",
+  ).items;
+  assert.deepEqual(post.body.map((b) => b.image).filter(Boolean), [
+    "https://example.org/a",
+    "https://example.org/b",
+  ]);
 });
