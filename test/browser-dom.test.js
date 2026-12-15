@@ -92,3 +92,40 @@ test(
     }
   },
 );
+
+test(
+  "Instagram profile grid preserves images and links while excluding foreign accounts",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { readSocial } = await import("../src/social.js");
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const url = "https://www.instagram.com/photo.diary/";
+    await page.route("**/*", (r) =>
+      r.request().url() === url
+        ? r.fulfill({
+            contentType: "text/html",
+            body: `<main>
+  <header><img src="https://s.cdninstagram.com/avatar.jpg"></header>
+  <a href="/photo.diary/p/ABC/?ref=x"><img alt="Morning light" src="https://s.cdninstagram.com/1.jpg"></a>
+  <a href="/reel/XYZ/"><img src="https://s.cdninstagram.com/2.jpg"><time datetime="2026-01-01"></time></a>
+  <a href="/other/p/wrong/"><img alt="Other"></a>
+  <a href="https://example.org/p/wrong/"><img alt="Wrong"></a></main>`,
+          })
+        : r.abort(),
+    );
+    await page.goto(url);
+    const feed = await readSocial(page, "instagramBrowser", url);
+    assert.equal(feed.title, "@photo.diary");
+    assert.equal(feed.items.length, 2);
+    assert.equal(feed.items[0].image, "https://s.cdninstagram.com/1.jpg");
+    assert.equal(feed.items[0].excerpt, "Morning light");
+    assert.equal(feed.items[0].date, 0);
+    assert.equal(feed.items[1].href, "https://www.instagram.com/reel/XYZ/");
+    assert.equal(feed.items[1].date, Date.parse("2026-01-01"));
+  },
+);

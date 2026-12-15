@@ -1,49 +1,106 @@
-# 订阅 / Feeds · dsh-feeds
+# Feeds for DeepSeek Harness
 
-DeepSeek Harness 本地阅读器。左侧按订阅和分组显示未读数，中间混合显示短动态及长文章摘要，右侧阅读正文。
+Read a blog post, catch up with a photographer on Instagram, or translate a paragraph without leaving [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
 
-## 安装
+Pick a writer on the left, skim their posts in the middle, and read on the right. Short updates and long essays share the same timeline. If you follow someone in several places, right-click a feed to group their accounts under one name.
 
-此版本针对 DeepSeek Harness 0.3.0-rc.2。桌面端在「插件 → 添加插件 → 安装第三方插件」输入从 GitHub Release 下载的安装包的绝对路径，安装后启用。保留安装包，方便 DSH 重新安装依赖。侧栏打开「订阅」，首次启动没有预设订阅。
+![Feeds showing a travel essay alongside short posts and unread counts](https://raw.githubusercontent.com/Weaxs/dsh-feeds/main/docs/images/reader.png)
 
-在同版本的 Web 环境也可执行 `dsh plugin --profile web add /absolute/path/dsh-feeds-<version>.tgz`，然后启动 `dsh web`。
+*The screenshots use sample subscriptions and text.*
 
-## 阅读
+## Try it
 
-- 默认进入「今天」，下方按本地自然日分隔昨天的内容。更早或没有发布时间的内容在「全部订阅」里。进入和离开订阅时保留 DSH 侧栏的展开或收起状态。
-- 右键订阅选择「合并同一作者」，勾选其他平台，保存在本机。右键「编辑合并」可拆分，原始来源、分组、收藏和阅读记录保留。阅读设置提供字号和紧凑列表。
-- 粘贴链接会自动请求预览，确认后才添加。阅读时选中文字可复制、翻译原文片段或问 DeepSeek。文章菜单可将全文带进 DSH。提问使用当前或最近工作区的新会话，在已有草稿后追加，需自己确认发送。
-- 列表菜单可刷新、筛选、批量标已读、收起详情。快捷键为 / 搜索、U 仅未读、R 刷新、S 收藏、B 稍后阅读、M 切换已读、F 专注、⇧⌘A 打开批量已读选项。
+Feeds targets **DSH 0.3.0-rc.2**. Download the plugin `.tgz` from [Releases](https://github.com/Weaxs/dsh-feeds/releases) or [build it locally](#build-from-source) if there’s no release yet.
 
-- DSH 后台服务运行期间每分钟检查到期来源，切换到聊天或最小化后继续工作。完全退出后暂停，下次启动检查到期来源。阅读器打开时显示本地缓存，页面可见时每 15 秒检查更新。RSS 和 RSSHub 默认每 30 分钟刷新，浏览器来源每小时刷新。知乎、微博、小红书自动刷新用无窗口模式，X 后台刷新有独立开关，默认开启，使用专用 Chrome 并尝试最小化，窗口可能短暂出现。登录窗口打开时跳过浏览器来源。登录、访问受限或空主页错误会暂停该来源的自动尝试，点来源旁的警告进入管理可手动重试。后台刷新可关闭。
-- 新订阅首次抓取时，发布时间早于 24 小时的内容自动标为已读。自动刷新静默进行。没有发布时间的条目不显示时间，不计入「7 天前」，内部按首次发现时间排序。升级前缺少时间的条目采用前一次成功刷新时间近似排序。原有已读与收藏保持不变。右键点击左栏订阅、分组或「全部订阅」，选择「标记为已读」即可处理该范围内所有未读，包含未加载项。列表双勾可处理当前列表或 7 天前的未读。
-- 拖动分组可排序，拖动订阅到组名可换组，拖到订阅可插在其前面。悬停订阅可组内置顶。书签加入稍后阅读。分组折叠、排序、置顶、稍后阅读、字号、栏宽和阅读位置保存在当前客户端。正文支持可用的目录、图片放大、左右换图及链接。
-- 阅读设置可分别控制列表与正文自动翻译、译文位置、缓存和跳过目标语言。总开关关闭时所有订阅停止自动翻译。关闭缓存会跳过读写，已有缓存保留。
-- 合并相同链接或长标题默认关闭，仅合并显示，保留来源记录。智能过滤默认留空。填写规则后，已加载列表的来源名、标题和摘要会交给所选模型分类，可能计费。隐藏和突出显示结果在本地缓存，收藏和稍后阅读不隐藏。可展开过滤内容，清空规则即可关闭。
+1. In DSH Desktop, open **Plugins**, add a third-party plugin, and enter the absolute path to the `.tgz`. Enable it and keep the file in case DSH needs to reinstall it.
+2. Open **Feeds** in the sidebar and click **+**. Paste a blog URL, an RSS or Atom feed, or a social profile. Try `https://www.ruanyifeng.com/blog/atom.xml` for a first read.
+3. Check the preview, pick a group, and click **Subscribe**. If you already have an OPML file, import it in **Reading settings** and refresh.
 
-- 点左上角的加号，粘贴 RSS、Atom 地址、网站首页、社交主页或小红书分享文案，先预览再设置名称和分组。网站首页通过 alternate 链接发现 RSS 或 Atom。需要指定来源、RSSHub 实例或单独输入用户 ID 时展开高级选项。可用 https://www.ruanyifeng.com/blog/atom.xml 试读。
-- X 默认使用浏览器登录。填写账号并点「预览订阅」，插件会复用本机登录状态。若提示登录，点「打开 Chrome 登录」，在专用窗口登录，保持添加订阅对话框打开，然后完全退出专用 Chrome（macOS 使用 ⌘Q），插件会自动预览。需手动确认订阅。在管理订阅中重新登录，退出专用 Chrome 后会自动刷新该源。需在运行 DSH 的电脑上安装 Google Chrome。Chrome 将会话保存在 DSH_HOME/storages/dsh-feeds/x-chrome，插件不导出 Cookie。手动预览和刷新时会短暂打开 Chrome 窗口，未登录时只能获取主页公开显示的部分帖子。只读取主页近期可见的本人帖子，可能遗漏转推、长文折叠部分或视频。重新登录可从管理订阅进入。
-- X 也可在预览前改选 RSSHub，单独指定实例。即刻使用 RSSHub。知乎可选浏览器动态或 RSSHub。微博和小红书使用浏览器，输入数字 UID 或完整主页地址。浏览器方式只解析主页上展示的动态或笔记卡片，可能缺少正文、时间或图片。登录时由系统直接启动 Chrome，未开启远程调试。如平台要求验证或限制访问，请在浏览器内检查。刷新沿用订阅创建时的来源，失败时不会自动换源。默认实例 https://rsshub.app/ 可能受限。本机实例需先在阅读设置中指定。OPML 用自定义类型 x-browser、zhihu-browser、weibo-browser 和 xhs-browser 记录浏览器来源，其他阅读器可能无法识别。
-- 阅读设置支持 OPML 导出与导入，导入后点击刷新。导入按 URL 去重，嵌套分组使用最内层名称。OPML 含订阅 URL，包括其中可能携带的私有参数，请妥善保管。
-- 点分组看合并列表。主动点击即已读，普通视图首条在窗口聚焦且正文可见约 8 秒后标记已读。仅未读视图只在主动点击时标记。拖动分隔线调整宽度，使用 J / K 切换文章，Esc 退出专注模式。点击订阅旁的菜单可重命名、改分组或取消订阅。确认取消会删除该源文章和译文。
-- 打开阅读设置时从 DSH 获取可用模型，默认跟随 DSH 当前默认模型，也可指定服务商和模型。默认目标为简体中文。自动翻译开启时，可见的外文标题、摘要和停留半秒的可见外文正文会发送到选定模型，可能计费。关闭自动翻译后，仍可点正文顶部的翻译图标手动翻译。内容、模型或目标语言改变时重新生成。模型需支持输出 JSON 数组。语种识别使用字符规则，混合语言或简繁转换可能需人工检查。
-- 本地数据存放在 DSH_HOME/storages/dsh-feeds/reader.sqlite，含订阅、文章、译文、收藏、已读及偏好。不会导入其他插件的数据。Agent 可使用 feeds_search 按来源、分组、时间、已读或收藏状态检索本地全文。feeds_read 支持单个 ID 或逗号分隔的多个 ID，适合比较不同来源。
-- 按源保留历史记录。正文来自订阅本身，摘要源可点「查看原文」。远程图片和视频由阅读器直接加载。订阅请求只访问公开 HTTP(S) 地址或显式配置的本机 RSSHub，单次响应上限 12 MiB。
+For DSH Web, run these commands on the machine hosting DSH.
 
-## 开发
+```sh
+dsh plugin --profile web add "/absolute/path/to/dsh-feeds-<version>.tgz"
+dsh web
+```
 
-使用 Node.js 24+，依次执行 `npm ci`、`npm test`、`npm run pack`。客户端和宿主端分别由 esbuild 打包，React 和 DSH SDK 由宿主提供。第三方组件的许可见 THIRD_PARTY.txt。
+## Follow a profile
 
-## 界面语言 / Interface language
+| Source | What to paste | How Feeds gets the posts |
+| --- | --- | --- |
+| Blog or newsletter | A website or feed URL | RSS or Atom, with feed discovery on websites |
+| Instagram | `https://www.instagram.com/instagram/` | Chrome by default, or RSSHub |
+| X | A profile URL or `@handle` | Chrome by default, or RSSHub |
+| Zhihu | A profile URL | Chrome for activity, or RSSHub for activity, answers, and articles |
+| Weibo | A numeric UID or profile URL | Chrome |
+| Xiaohongshu | A profile URL, profile ID, or share text | Chrome |
+| Jike | A profile URL or user ID | RSSHub |
+| Other RSSHub sources | An `rsshub://` URL or a route under **Advanced** | Your chosen RSSHub instance |
 
-插件界面跟随 DSH 的语言设置，中文显示「订阅」，英文显示 Feeds。文章翻译目标单独在「阅读设置」中选择。更改界面语言不会翻译或重命名已保存的订阅与分组。
+**For Instagram**, paste the profile URL or select **Instagram** before typing a username like `@photo.diary`. A bare `@handle` otherwise defaults to X. Feeds reads the profile grid. You’ll get thumbnails and links to posts and Reels, sometimes with an image description in place of the caption. Open the original for the full post. Stories aren’t included. Instagram may ask you to sign in during a later refresh even if the first preview worked. Your saved posts stay available.
 
-Feeds follows the DSH interface language. Choose the article translation language separately in **Reading settings**. Switching the interface language preserves subscriptions, custom group names and translation preferences.
+**Missing something in Today?** Look in **All feeds** or select the account. Today includes yesterday in a separate section. Posts without a publication date stay out of both days. Feeds leaves their timestamps blank.
 
-## GitHub Actions 与发布
+### If a site asks you to sign in
 
-- 分支推送和 PR 运行 CI，安装锁定依赖、执行含 Chrome 的测试、打包并校验内容。
-- 在 GitHub 发布 Release 时，`release.yml` 用该标签对应的提交重新测试并打包。只推送标签或保存草稿不会发布。标签可写成 `v1.2.3` 或 `1.2.3`。预发布请使用独立版本号，如 `v1.2.3-rc.1`。预发布标记或预发布版本号都会走 npm 的 `next`，正式版走 `latest`。
-- GitHub Release 附件和 npm 使用同一份 tgz。重跑时已有同名附件须逐字节一致。请为每次新发布使用新版本号。
-- 首次发布前，在 GitHub 仓库的 Actions secrets 中设置有发布权限的 `NPM_TOKEN`，或在 npm 为该仓库的 `release.yml` 配置 [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)。使用后者时移除令牌。工作流需要上传 Release 附件的权限。
-- 源码的包清单保持私有且不指定版本。构建只在忽略的 `dist/` 中生成发布清单、版本化入口和 DSH 注册文件。本地执行 `npm run pack` 默认生成带时间戳的开发包。模拟发布可执行 `RELEASE_TAG=v1.2.3-rc.1 npm run pack` 和 `npm run check:pack`，不写回源码。
+Install Google Chrome on the machine running DSH. Open the dedicated Chrome window from the feed dialog, sign in yourself, then quit that Chrome instance completely (⌘Q on macOS). Leave the dialog open. Feeds retries the preview when Chrome exits and reuses the session next time. Your everyday browser profile stays separate.
+
+Browser feeds only capture what the profile page shows. Sites can limit access, omit older posts, or change their layout. If a source pauses, open its warning and retry manually. To use [RSSHub](https://docs.rsshub.app/) instead, choose a supported route under **Advanced** before subscribing. The public instance can reject requests. Set your own instance in **Reading settings**. Feeds keeps your choice on refresh.
+
+## Read in another language
+
+Click the translation icon above a post, or select just the sentence you’re stuck on. By default, the translation sits below the original. You can change the placement, target language, and model in **Reading settings**. The interface follows DSH’s English or Chinese setting independently.
+
+<img src="https://raw.githubusercontent.com/Weaxs/dsh-feeds/main/docs/images/translation.png" alt="English paragraphs followed by their Chinese translations in the reader" width="520">
+
+**Automatic translation is on by default.** Visible foreign-language titles, previews, and paragraphs go to your selected model, which may charge for usage. Feeds starts with the DSH default model and Simplified Chinese. Turn off list translation if you only want to translate posts you open. Turn off automatic translation entirely to translate on demand.
+
+You can also select a passage and ask DeepSeek about it. Feeds appends the passage to a chat draft. You decide when to send it.
+
+## A few shortcuts
+
+| Key | Action |
+| --- | --- |
+| J / K | Next / previous post |
+| / | Search |
+| U / M | Show unread only / toggle read status |
+| B / S | Save for later / star |
+| F / Esc | Enter focus mode / leave it |
+| R | Refresh |
+
+Right-click a feed or group to mark it read. Drag feeds between groups or drag the column dividers to make more room for the article.
+
+<details>
+<summary>Reading history, filters, and refresh timing</summary>
+
+- Opening a post marks it read. In the regular view, the first post also counts as read after about eight seconds of focused reading. In unread-only mode, open a post to mark it read.
+- On first import, dated posts older than 24 hours start as read. Unsubscribing deletes that feed’s articles and translations.
+- Duplicate grouping and AI filtering are optional. A filter sends source names, titles, and excerpts to your model. Starred and saved posts stay visible. Clear the rule to stop filtering.
+- Feeds checks RSS and RSSHub every 30 minutes and browser sources hourly while the DSH host is running. X may briefly open a minimized Chrome window. You can switch off background refresh for X or for all sources. Quitting DSH pauses refresh.
+
+</details>
+
+<details>
+<summary>Local data and privacy</summary>
+
+- The library lives in `DSH_HOME/storages/dsh-feeds/reader.sqlite`. The dedicated Chrome session lives in `x-chrome` beside it. Feeds doesn’t export cookies. Reading position, layout, and Read Later are local to the client.
+- Cached translations depend on the text, model, and target language. Disabling the cache skips reads and writes and keeps existing entries on disk.
+- Feed requests accept public HTTP(S) URLs and an explicitly configured local RSSHub instance. The response limit is 12 MiB. Remote images and videos load directly from their hosts.
+- OPML exports contain feed URLs, which can include private parameters. Keep them private. Other readers may not recognize browser feeds. Import deduplicates by URL and keeps the innermost group.
+- DSH agents can search the library with `feeds_search` and read one or more posts with `feeds_read`.
+
+</details>
+
+## Build from source
+
+Use Node.js 24 and npm. With Chrome installed, run the same browser tests as CI.
+
+```sh
+npm ci
+FEEDS_TEST_CHROME=1 npm test
+npm run pack
+npm run check:pack
+```
+
+The installable `.tgz` appears in the project root. Without Chrome, `npm test` skips browser tests. DSH supplies React and its SDK. See [third-party notices](THIRD_PARTY.txt).
+
+Publishing a GitHub Release builds and verifies the package from its tag. The [workflow](.github/workflows/release.yml) uploads the same tarball to GitHub and npm. Stable versions use `latest` and prereleases use `next`. A tag push alone won’t publish anything. Keep the source manifest private and unversioned.

@@ -3,7 +3,11 @@ export function detect(input, manual = "auto") {
   let value =
     input.trim().match(/(?:https?|rsshub):\/\/[^\s<>"，。！）】]+/i)?.[0] ||
     input.trim();
-  if (/^[\w-]+(?:\.[\w-]+)+(?:\/|$)/i.test(value)) value = "https://" + value;
+  if (
+    !["instagramBrowser", "instagram"].includes(manual) &&
+    /^[\w-]+(?:\.[\w-]+)+(?:\/|$)/i.test(value)
+  )
+    value = "https://" + value;
   let u;
   try {
     u = new URL(value);
@@ -11,6 +15,7 @@ export function detect(input, manual = "auto") {
   const h = u?.hostname.replace(/^(www|m|mobile)\./, ""),
     p = u?.pathname || "";
   let kind = manual;
+  if (kind === "auto" && h === "instagram.com") kind = "instagramBrowser";
   if (kind === "auto") {
     kind = value.startsWith("rsshub://")
       ? "hub"
@@ -44,6 +49,8 @@ export function detect(input, manual = "auto") {
     short: kind === "xhsBrowser" && h === "xhslink.com",
     group:
       {
+        instagramBrowser: "Instagram",
+        instagram: "Instagram",
         xBrowser: "X",
         x: "X",
         xhsBrowser: "小红书",

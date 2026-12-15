@@ -6,6 +6,12 @@ import { socialFeed } from "../src/social.js";
 import { readOPML, exportOPML } from "../src/feed.js";
 const cases = [
   [
+    "instagramBrowser",
+    "@Photo.Diary",
+    "https://www.instagram.com/photo.diary/",
+    "https://www.instagram.com/p/ABC-12_/",
+  ],
+  [
     "zhihuBrowser",
     "example-author",
     "https://www.zhihu.com/people/example-author",

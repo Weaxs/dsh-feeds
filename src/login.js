@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 const sites = {
+  instagramBrowser: "https://www.instagram.com/accounts/login/",
   xBrowser: "https://x.com/i/flow/login",
   zhihuBrowser: "https://www.zhihu.com/signin",
   weiboBrowser: "https://weibo.com/login.php",

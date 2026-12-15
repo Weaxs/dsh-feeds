@@ -12,6 +12,8 @@ export const kinds = {
   rss: "RSS / Atom",
   hub: "RSSHub 路由",
   x: "X · 用户动态",
+  instagramBrowser: "Instagram · 浏览器动态",
+  instagram: "Instagram · RSSHub",
   jike: "即刻 · 用户动态",
   zhihu: "知乎 · 用户动态",
   answers: "知乎 · 回答",
@@ -24,6 +26,8 @@ export const examples = {
   rss: "https://example.org/feed.xml",
   hub: "/github/trending/daily/any",
   x: "@用户名 或 x.com 个人主页",
+  instagramBrowser: "Instagram 用户名或个人主页",
+  instagram: "Instagram 用户名或个人主页",
   jike: "用户 ID 或即刻个人主页",
   zhihu: "用户 ID 或知乎个人主页",
   answers: "用户 ID 或知乎个人主页",
@@ -81,6 +85,7 @@ export const browserIssues = {
   noPosts: "未读到该账号的原创动态，请检查用户名、访问权限或切换至 RSSHub。",
 };
 export const browserTypes = {
+  instagramBrowser: "instagram-browser",
   xBrowser: "x-browser",
   zhihuBrowser: "zhihu-browser",
   weiboBrowser: "weibo-browser",
@@ -91,7 +96,33 @@ const profiles = {
   weiboBrowser: ["https://weibo.com/u/", /^\d+$/],
   xhsBrowser: ["https://www.xiaohongshu.com/user/profile/", /^[a-f0-9]{24}$/],
 };
+function instagramHandle(value) {
+  let handle = value.trim().toLowerCase();
+  if (/^(?:https?:\/\/|(?:www\.|m\.)?instagram\.com\/)/.test(handle)) {
+    const u = new URL(handle.startsWith("http") ? handle : "https://" + handle);
+    if (
+      !/^(?:www\.|m\.)?instagram\.com$/.test(u.hostname) ||
+      u.port ||
+      u.username ||
+      u.password
+    )
+      throw Error("请检查主页地址和平台");
+    handle = u.pathname.replace(/^\//, "").replace(/\/$/, "");
+  } else handle = handle.replace(/^@/, "");
+  if (
+    !/^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9._]{1,30}$/.test(handle) ||
+    /^(p|reel|reels|tv|stories|explore|accounts|direct|about|share|tags|web|developer|legal|privacy)$/.test(
+      handle,
+    )
+  )
+    throw Error("请输入 Instagram 个人主页或用户名");
+  return handle;
+}
 export function address(kind, value, base) {
+  if (kind === "instagramBrowser")
+    return "https://www.instagram.com/" + instagramHandle(value) + "/";
+  if (kind === "instagram")
+    return address("hub", "instagram/user/" + instagramHandle(value), base);
   if (Object.hasOwn(profiles, kind)) {
     const [prefix, pattern] = profiles[kind];
     let id = value.trim();

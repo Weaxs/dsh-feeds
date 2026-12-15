@@ -126,8 +126,10 @@ export function parseFeed(xml, url, kind = "rss") {
       if (video?.startsWith("https:") && !body.some((b) => b.video === video))
         body.push({ video });
       const social =
-        ["x", "jike", "zhihu"].includes(kind) ||
-        /\/(twitter|jike)\/user\/|\/zhihu\/people\/activities\//i.test(url) ||
+        ["x", "instagram", "jike", "zhihu"].includes(kind) ||
+        /\/(twitter|instagram|jike)\/user\/|\/zhihu\/people\/activities\//i.test(
+          url,
+        ) ||
         /^https?:\/\/(?:www\.)?(?:twitter\.com|x\.com|m\.okjike\.com)\//i.test(
           href,
         );
@@ -172,7 +174,7 @@ export function parseFeed(xml, url, kind = "rss") {
     items: [...new Map(items.map((e) => [e.id, e])).values()],
   };
 }
-const hubKinds = ["hub", "x", "jike", "zhihu", "answers", "posts"];
+const hubKinds = ["hub", "instagram", "x", "jike", "zhihu", "answers", "posts"];
 export function readOPML(xml, hub) {
   const out = [];
   function walk(nodes, group = "") {

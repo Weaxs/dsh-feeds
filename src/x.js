@@ -107,9 +107,7 @@ export class XReader {
         timeout: 15000,
       });
     } catch {
-      throw Error(
-        "无法启动订阅专用 Chrome，请确认已安装并关闭旧的登录窗口。",
-      );
+      throw Error("无法启动订阅专用 Chrome，请确认已安装并关闭旧的登录窗口。");
     }
   }
   login(kind = "xBrowser") {
@@ -138,7 +136,10 @@ export class XReader {
     return this.enqueue(async () => {
       if (!Object.hasOwn(browserTypes, kind) || address(kind, url) !== url)
         throw Error("请检查主页地址和平台");
-      if (!existsSync(this.dir) || this.loginOpen())
+      if (
+        this.loginOpen() ||
+        (kind !== "instagramBrowser" && !existsSync(this.dir))
+      )
         throw Error(browserIssues.login);
       const minimized = background && kind === "xBrowser";
       const ctx = await this.launch(background && !minimized, minimized);

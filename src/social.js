@@ -2,6 +2,7 @@ import { browserIssues } from "./common.js";
 import { hash } from "./feed.js";
 
 export const cards = {
+  instagramBrowser: 'main a[href*="/p/"],main a[href*="/reel/"]',
   zhihuBrowser: ".Profile-main .List-item,.ProfileMain .List-item",
   weiboBrowser: "article",
   xhsBrowser: "section.note-item",
@@ -21,7 +22,20 @@ export function visibleCards(nodes, kind) {
   }
   return nodes.map((node) => {
     let link, text, title, image, date;
-    if (kind === "zhihuBrowser") {
+    if (kind === "instagramBrowser") {
+      link = node;
+      const img = node.querySelector("img");
+      image = img?.currentSrc || img?.src;
+      return {
+        href: node.href,
+        text:
+          img?.alt?.trim() ||
+          node.getAttribute("aria-label") ||
+          (image ? "Instagram" : ""),
+        image,
+        date: node.querySelector("time[datetime]")?.dateTime,
+      };
+    } else if (kind === "zhihuBrowser") {
       const card = node.querySelector(".ContentItem") || node;
       link =
         card.querySelector(
@@ -110,6 +124,16 @@ export function socialFeed(kind, url, author, posts) {
         (h === "zhuanlan.zhihu.com" && /^\/p\/\d+/.test(path))
       ))
         continue;
+    } else if (kind === "instagramBrowser") {
+      const post = path.match(/^\/(?:([\w.]+)\/)?(p|reel)\/([\w-]+)\/?$/);
+      if (
+        !post ||
+        !["www.instagram.com", "instagram.com"].includes(h) ||
+        (post[1] &&
+          post[1].toLowerCase() !== new URL(url).pathname.split("/")[1])
+      )
+        continue;
+      u.pathname = "/" + post[2] + "/" + post[3] + "/";
     } else if (kind === "xhsBrowser") {
       const note = path.match(
         /^\/(?:explore|user\/profile\/[a-f0-9]{24})\/([a-f0-9]{24})\/?$/,
@@ -118,7 +142,10 @@ export function socialFeed(kind, url, author, posts) {
       u.pathname = "/explore/" + note[1];
     } else continue;
     const href = "https://" + h + u.pathname;
-    const image = /^https:\/\/[\w.-]+\.xhscdn\.com\//.test(p.image)
+    const image = (kind === "instagramBrowser"
+      ? /^https:\/\/[\w.-]+\.(?:cdninstagram\.com|fbcdn\.net)\//
+      : /^https:\/\/[\w.-]+\.xhscdn\.com\//
+    ).test(p.image)
       ? p.image
       : "";
     const zh = kind === "zhihuBrowser";
@@ -153,6 +180,11 @@ export function socialFeed(kind, url, author, posts) {
 }
 
 export async function readSocial(page, kind, url) {
+  if (
+    kind === "instagramBrowser" &&
+    new URL(page.url()).pathname.startsWith("/accounts/login")
+  )
+    throw Error(browserIssues.login);
   const selector = cards[kind];
   await page
     .locator(selector)
@@ -163,15 +195,21 @@ export async function readSocial(page, kind, url) {
     throw Error(browserIssues.limited);
   if (
     new URL(page.url()).origin !== new URL(url).origin ||
-    !page.url().startsWith(url) ||
+    (kind === "instagramBrowser"
+      ? new URL(page.url()).pathname.toLowerCase().replace(/\/$/, "") !==
+        new URL(url).pathname.slice(0, -1)
+      : !page.url().startsWith(url)) ||
     !(await page.locator(selector).count())
   )
     throw Error(browserIssues.empty);
-  const author = (await page.title())
-    .replace(/^\(\d+[^)]*\)\s*/, "")
-    .split(/ - | 的个人主页/)[0]
-    .replace(/^@/, "")
-    .trim();
+  const author =
+    kind === "instagramBrowser"
+      ? "@" + new URL(url).pathname.split("/")[1]
+      : (await page.title())
+          .replace(/^\(\d+[^)]*\)\s*/, "")
+          .split(/ - | 的个人主页/)[0]
+          .replace(/^@/, "")
+          .trim();
   const rows = [];
   for (let i = 0; i < 3; i++) {
     rows.push(
@@ -198,6 +236,7 @@ export async function readSocial(page, kind, url) {
   const avatar = await page
     .locator(
       {
+        instagramBrowser: "main header img",
         zhihuBrowser:
           ".ProfileHeader-avatar img,.ProfileHeader-main img.Avatar",
         xhsBrowser:

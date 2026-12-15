@@ -430,7 +430,9 @@ export function Form({
               />
             </label>
             <p className="sm">
-              {t("用于新订阅。X、即刻和知乎路由的可用性取决于该实例。")}
+              {t(
+                "用于新订阅。Instagram、X、即刻和知乎路由的可用性取决于该实例。",
+              )}
             </p>
             <div className="flex">
               <button
@@ -524,6 +526,7 @@ export function Form({
                       ["auto", t("自动识别")],
                       ["rss", "RSS"],
                       ["x", "X"],
+                      ["instagramBrowser", "Instagram"],
                       ["zhihuBrowser", en ? "Zhihu" : "知乎"],
                       ["jike", en ? "Jike" : "即刻"],
                       ["weiboBrowser", en ? "Weibo" : "微博"],
@@ -628,6 +631,13 @@ export function Form({
                       error.includes(message),
                     )) &&
                   loginButton}
+                {source === "instagramBrowser" && (
+                  <p className="sm">
+                    {en
+                      ? "Instagram may show image descriptions instead of captions. Find undated posts in All feeds or the profile."
+                      : "Instagram 可能只提供图片描述。没有发布时间的帖子可在「全部订阅」或该账号下查看。"}
+                  </p>
+                )}
                 {existing && (
                   <button
                     type="button"
@@ -661,7 +671,9 @@ export function Form({
               <>
                 <p className="sm">{edit.url}</p>
                 {Object.hasOwn(browserTypes, edit.kind) && loginButton}
-                {edit.kind === "x" && <p className="sm">RSSHub</p>}
+                {["x", "instagram"].includes(edit.kind) && (
+                  <p className="sm">RSSHub</p>
+                )}
                 {edit.error && !refreshed && !error && (
                   <p className="error">{errorText(edit.error)}</p>
                 )}

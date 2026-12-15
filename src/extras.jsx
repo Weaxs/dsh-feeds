@@ -4,6 +4,8 @@ import { needs } from "./common.js";
 export function platform(f, en) {
   return (
     {
+      instagramBrowser: "Instagram",
+      instagram: "Instagram",
       xBrowser: "X",
       x: "X",
       zhihuBrowser: en ? "Zhihu" : "知乎",

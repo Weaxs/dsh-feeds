@@ -117,13 +117,19 @@ test("X feed errors distinguish missing configuration from unavailable public po
   await assert.rejects(download(hub + "/other", hub), /HTTP 503/);
 });
 test("OPML keeps RSSHub routes separate from plain feeds", () => {
-  const rows = ["jike", "x", "answers", "posts", "zhihu", "hub"].map(
-    (kind) => ({
-      kind,
-      name: kind,
-      url: "https://hub.example/" + kind,
-      group: "Hub",
-    }),
-  );
+  const rows = [
+    "instagram",
+    "jike",
+    "x",
+    "answers",
+    "posts",
+    "zhihu",
+    "hub",
+  ].map((kind) => ({
+    kind,
+    name: kind,
+    url: "https://hub.example/" + kind,
+    group: "Hub",
+  }));
   assert.deepEqual(readOPML(exportOPML(rows)), rows);
 });

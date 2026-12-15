@@ -136,3 +136,30 @@ test("website lookup failures don't block RSS subscriptions", async () => {
   });
   assert.equal(data.icon, "https://example.org/favicon.ico");
 });
+test("Instagram profiles default to Chrome and accept dotted handles in either mode", () => {
+  const url = "https://www.instagram.com/photo.diary/";
+  const auto = detect("instagram.com/Photo.Diary/?igsh=abc");
+  assert.equal(auto.kind, "instagramBrowser");
+  assert.equal(auto.group, "Instagram");
+  assert.equal(address(auto.kind, auto.value), url);
+  for (const value of ["@Photo.Diary", "photo.diary", url]) {
+    const b = detect(value, "instagramBrowser");
+    assert.equal(address(b.kind, b.value), url);
+    const h = detect(value, "instagram");
+    assert.equal(
+      address(h.kind, h.value, "https://hub.example/base"),
+      "https://hub.example/base/instagram/user/photo.diary",
+    );
+  }
+  for (const value of [
+    "https://instagram.com/p/abc/",
+    "instagram.com/reels/",
+    "instagram.com.evil.org/abc",
+    "a..b",
+    "../bad",
+    "accounts",
+  ]) {
+    assert.throws(() => address("instagramBrowser", value));
+  }
+  assert.equal(detect("@example").kind, "xBrowser");
+});

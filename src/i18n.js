@@ -34,6 +34,10 @@ export const english = {
   上一张: "Previous image",
   下一张: "Next image",
 
+  "Instagram · 浏览器动态": "Instagram · Browser",
+  "Instagram 用户名或个人主页": "Instagram username or profile URL",
+  "请输入 Instagram 个人主页或用户名":
+    "Enter an Instagram profile URL or username",
   "知乎 · 浏览器动态": "Zhihu · Activity via browser",
   "微博 · 用户动态": "Weibo · Posts",
   "小红书 · 用户笔记": "Xiaohongshu · Notes",
@@ -127,8 +131,8 @@ export const english = {
   "该实例未登录 X，无法读取这个账号的动态。请换用已配置 X 授权的实例。":
     "This instance cannot read this account’s posts while signed out. Try an instance with X authorization.",
   "RSSHub 实例地址": "RSSHub instance URL",
-  "用于新订阅。X、即刻和知乎路由的可用性取决于该实例。":
-    "Applies to new feeds. X, Jike and Zhihu availability depends on this instance.",
+  "用于新订阅。Instagram、X、即刻和知乎路由的可用性取决于该实例。":
+    "Applies to new feeds. Instagram, X, Jike and Zhihu availability depends on this instance.",
   "导入 OPML": "Import OPML",
   "导出 OPML": "Export OPML",
   订阅方式: "Feed type",

@@ -92,7 +92,10 @@ export class Store {
               item.id = oldId;
           }
         }
-        if (!item.date && ["xhsBrowser", "zhihuBrowser"].includes(f.kind))
+        if (
+          !item.date &&
+          ["xhsBrowser", "zhihuBrowser", "instagramBrowser"].includes(f.kind)
+        )
           item.date = previous.get(id, item.id)?.date || 0;
 
         item.bodyHash = hash(body);
