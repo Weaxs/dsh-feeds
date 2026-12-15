@@ -1,0 +1,29 @@
+name: New feed source
+description: Suggest a website, platform, or type of feed that Feeds does not support yet.
+title: "[Source] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [supported sources](https://github.com/Weaxs/dsh-feeds#follow-a-profile) first. If a supported source stopped working, file a bug report.
+        English and Chinese are both welcome. Never share credentials or private subscription links.
+  - type: input
+    id: source
+    attributes:
+      label: Website or platform
+      description: Include a public example URL if available. Remove tracking parameters and access tokens.
+    validations:
+      required: true
+  - type: textarea
+    id: content
+    attributes:
+      label: What would you like to follow?
+      placeholder: I want new posts from one author, including photos but excluding replies and reposts.
+    validations:
+      required: true
+  - type: textarea
+    id: access
+    attributes:
+      label: How do you read it today?
+      description: Mention any sign-in requirement or known RSS, Atom, or RSSHub route.

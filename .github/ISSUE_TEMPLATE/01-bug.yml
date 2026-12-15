@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a problem with a supported feed, reading, translation, or settings.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. English and Chinese are both welcome.
+        This report is public. Remove cookies, keys, private feed URLs, and personal details from screenshots and logs.
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include a public example if possible. For feed problems, mention RSS, RSSHub, or Chrome and whether preview or refresh failed.
+      placeholder: |
+        1. Open Add feed and paste a public profile link.
+        2. Choose automatic detection.
+        3. Click Preview.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the exact error or a redacted screenshot if available.
+    validations:
+      required: true
+  - type: dropdown
+    id: host
+    attributes:
+      label: Where did this happen?
+      options:
+        - DSH Desktop
+        - DSH Web
+        - Both
+        - Other or unsure
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Feeds version, DSH version, and operating system
+      description: Share what you know. For translation issues, also include the model name and target language.

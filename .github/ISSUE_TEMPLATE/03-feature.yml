@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest a change to how you subscribe, read, or manage feeds.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. English and Chinese are both welcome.
+        For a new platform, use the new feed source form.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe a recent example and where you got stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would make this easier?
+      description: Describe what you would like to happen and how it would help.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds or examples
+      description: Share any alternatives you have tried or a sketch with personal details removed.
