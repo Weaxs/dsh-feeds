@@ -92,10 +92,11 @@ Right-click a feed or group to mark it read. Drag feeds between groups or drag t
 
 ## Build from source
 
-Use Node.js 24 and npm. With Chrome installed, run the same browser tests as CI.
+Use Node.js 24 and npm. The plugin, tests, and build scripts use TypeScript in strict mode. With Chrome installed, run the same browser tests as CI.
 
 ```sh
 npm ci
+npm run typecheck
 FEEDS_TEST_CHROME=1 npm test
 npm run pack
 npm run check:pack

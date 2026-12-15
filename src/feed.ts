@@ -1,0 +1,242 @@
+type HtmlNode = {
+  type: string;
+  data?: string;
+  name?: string;
+  attribs?: Record<string, string>;
+  children?: HtmlNode[];
+  next?: unknown;
+};
+import type { Block, ParsedFeed, Subscription } from "./types.ts";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { parseDocument } from "htmlparser2";
+import { decodeHTML, escapeAttribute } from "entities";
+import { createHash } from "node:crypto";
+import { browserTypes, webUrl, address } from "./common.ts";
+export const hash = (...parts: unknown[]) =>
+  createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+const array = (v: unknown) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+const val = (v: unknown): string =>
+  String(
+    Array.isArray(v)
+      ? val(v[0])
+      : typeof v === "object"
+        ? ((v as Record<string, unknown>)?.["#text"] ?? "")
+        : (v ?? ""),
+  ).trim();
+function parse(s: string) {
+  if (/<!DOCTYPE/i.test(s) || XMLValidator.validate(s) !== true)
+    throw Error("内容不是有效的订阅 XML");
+  return new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: "@",
+    parseTagValue: false,
+    trimValues: true,
+    processEntities: false,
+    htmlEntities: false,
+  }).parse(s);
+}
+const text = (v: unknown) => decodeHTML(val(v));
+const clean = (t: string) => t.replace(/\s+/g, " ").trim();
+function blocks(html: string, base: string) {
+  let out: Block[] = [],
+    buf = "";
+  let anchors: NonNullable<Block["anchors"]> = [];
+  function flush() {
+    if (clean(buf))
+      out.push({ text: clean(buf), ...(anchors.length ? { anchors } : {}) });
+    anchors = [];
+    buf = "";
+  }
+  function walk(node: HtmlNode) {
+    if (node.type === "text") {
+      buf += node.data ?? "";
+      return;
+    }
+    let name = node.name ?? "",
+      a = node.attribs || {};
+    if (["style", "script", "noscript", "form", "iframe", "svg"].includes(name))
+      return;
+    if (name === "pre" || (name === "code" && !clean(buf) && !node.next)) {
+      flush();
+      const content = (n: HtmlNode): string =>
+        n.type === "text"
+          ? (n.data ?? "")
+          : (n.children || []).map(content).join("");
+      const code = content(node);
+      if (code.trim()) out.push({ text: code, code: true });
+      return;
+    }
+    if (name === "img" || name === "video") {
+      let source = a["data-src"] || a.src || a.poster;
+      let url = source && webUrl(source, base);
+      if (url && url.startsWith("https:")) {
+        flush();
+        out.push({ [a.src && name === "video" ? "video" : "image"]: url });
+      }
+      return;
+    }
+    const br =
+      /^(p|div|br|li|h[1-6]|pre|blockquote|hr|tr|figure|section)$/.test(name);
+    if (br) flush();
+    if (name === "a" && a.href) {
+      const url = webUrl(a.href, base);
+      const start = buf.length;
+      for (const child of node.children || []) walk(child);
+      if (url && buf.length > start && buf.slice(start).trim() !== url)
+        anchors.push({ label: clean(buf.slice(start)), url });
+      return;
+    }
+    if (name === "li") buf += "• ";
+    const start = out.length;
+    for (let child of node.children || []) walk(child);
+    if (br) flush();
+    if (/^h[1-6]$/.test(name) && out[start]?.text) out[start].heading = true;
+    if (name === "blockquote") for (const b of out.slice(start)) b.quote = true;
+  }
+  walk(parseDocument(html));
+  flush();
+  return out;
+}
+export function parseFeed(xml: string, url: string, kind = "rss"): ParsedFeed {
+  const d = parse(xml),
+    atom = d.feed,
+    root = atom || d.rss?.channel || d["rdf:RDF"]?.channel;
+  if (!root) throw Error("未识别到 RSS 或 Atom 内容，请确认地址及实例状态");
+  const title = text(root.title) || new URL(url).hostname;
+  const items = array(atom ? root.entry : root.item || d["rdf:RDF"]?.item).map(
+    (e) => {
+      let link = atom
+        ? array(e.link).find((l) => !l["@rel"] || l["@rel"] === "alternate")?.[
+            "@href"
+          ]
+        : e.link;
+      let href = text(link) ? webUrl(text(link), url) : "";
+      let name = text(e.title);
+      let content =
+        e["content:encoded"] || e.content || e.description || e.summary;
+      let body = blocks(text(content), href || url);
+      let raw = body
+        .map((b) => (b.code ? "" : b.text))
+        .filter(Boolean)
+        .join("\n");
+      let media = [
+        ...array(e["media:thumbnail"]),
+        ...array(e["media:content"]),
+        ...array(e.enclosure),
+      ].find(
+        (m) => m?.["@url"] && (!m["@type"] || m["@type"].startsWith("image")),
+      );
+      let image =
+        body.find((b) => b.image)?.image || webUrl(text(media?.["@url"]));
+      if (image && !image.startsWith("https:")) image = "";
+      if (image && !body.some((b) => b.image)) body.unshift({ image });
+      const movie = array(e.enclosure)
+        .concat(array(e["media:content"]))
+        .find((m) => m?.["@type"]?.startsWith("video/"));
+      const video = movie && webUrl(movie["@url"], href || url);
+      if (video?.startsWith("https:") && !body.some((b) => b.video === video))
+        body.push({ video });
+      const social =
+        ["x", "instagram", "jike", "zhihu"].includes(kind) ||
+        /\/(twitter|instagram|jike)\/user\/|\/zhihu\/people\/activities\//i.test(
+          url,
+        ) ||
+        /^https?:\/\/(?:www\.)?(?:twitter\.com|x\.com|m\.okjike\.com)\//i.test(
+          href,
+        );
+      if (!raw && name) body.push({ text: name });
+      const date =
+        Date.parse(
+          text(e.published || e.pubDate || e.updated || e["dc:date"]),
+        ) || 0;
+      const id = hash(url, text(e.guid || e.id) || href || [name, date, raw]);
+      const excerpt = (raw || name).slice(0, social ? 600 : 180);
+      return {
+        id,
+        title: name || excerpt.slice(0, 60) || "无标题",
+        excerpt,
+        date,
+        href,
+        image,
+        social,
+        video: body.some((b) => b.video),
+        duration: text(e["itunes:duration"]),
+        body,
+        author: text(e.author?.name || e["dc:creator"] || e.author),
+      };
+    },
+  );
+  const home = text(
+    atom
+      ? array(root.link).find((l) => !l["@rel"] || l["@rel"] === "alternate")?.[
+          "@href"
+        ]
+      : root.link,
+  );
+  const icon = webUrl(text(root.icon || root.logo || root.image?.url), url);
+  return {
+    title,
+    site: (home && webUrl(home, url)) || new URL("/", url).href,
+    icon:
+      icon?.startsWith("https:") &&
+      text(root.icon || root.logo || root.image?.url)
+        ? icon
+        : undefined,
+    items: [...new Map(items.map((e) => [e.id, e])).values()],
+  };
+}
+const hubKinds = ["hub", "instagram", "x", "jike", "zhihu", "answers", "posts"];
+export function readOPML(xml: string, hub?: string) {
+  const out: Subscription[] = [];
+  function walk(nodes: unknown, group = "") {
+    for (let n of array(nodes)) {
+      if (!n) continue;
+      const name = text(n["@title"] || n["@text"]);
+      const raw = text(n["@xmlUrl"] || n["@xmlurl"]);
+      const savedKind = hubKinds.includes(n["@dshKind"])
+        ? n["@dshKind"]
+        : undefined;
+      const kind =
+        savedKind ??
+        Object.keys(browserTypes).find((k) => browserTypes[k] === n["@type"]) ??
+        (raw.startsWith("rsshub://") ? "hub" : "rss");
+      const url =
+        kind === "rss" || savedKind ? webUrl(raw) : address(kind, raw, hub);
+      if (url) out.push({ name, group, url, kind });
+      if (n.outline) walk(n.outline, name || group);
+    }
+  }
+  walk(parse(xml).opml?.body?.outline);
+  if (!out.length) throw Error("未发现可导入的订阅");
+  return [...new Map(out.map((a) => [a.url, a])).values()];
+}
+export function exportOPML(feeds: Subscription[]) {
+  const groups = Map.groupBy(feeds, (f) => f.group);
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?><opml version="2.0"><head><title>订阅 / Feeds</title></head><body>' +
+    [...groups]
+      .map(
+        ([g, fs]) =>
+          (g ? '<outline text="' + escapeAttribute(g) + '">' : "") +
+          fs
+            .map(
+              (f) =>
+                '<outline type="' +
+                (Object.hasOwn(browserTypes, f.kind)
+                  ? browserTypes[f.kind]
+                  : hubKinds.includes(f.kind)
+                    ? 'rss" dshKind="' + f.kind
+                    : "rss") +
+                '" text="' +
+                escapeAttribute(f.name) +
+                '" xmlUrl="' +
+                escapeAttribute(f.url) +
+                '"/>',
+            )
+            .join("") +
+          (g ? "</outline>" : ""),
+      )
+      .join("") +
+    "</body></opml>"
+  );
+}

@@ -45,12 +45,12 @@ name upstream. Run one test loop per change.
 
 | Area | Entry points and responsibilities |
 | --- | --- |
-| DSH integration | [Client](src/client.jsx) registers the UI. [Host](src/host.js) owns remote methods, scheduling, model calls, and tools. Check both ends of a changed method. |
-| Reading and settings | [Reader](src/reader.jsx), [forms](src/forms.jsx), [widgets](src/widgets.jsx), [styles](src/style.css), and [localization](src/i18n.js). Keep Chinese and English labels in sync. |
-| Subscriptions | [Discovery](src/discover.js), [feed parsing and OPML](src/feed.js), and [network requests](src/net.js). Verify that preview, save, refresh, and reimport preserve the chosen source. |
-| Browser sources | [Login](src/login.js), [browser and X](src/x.js), and [social parsers](src/social.js). Check interactive login, manual preview, and scheduled refresh separately. |
-| State | [SQLite store](src/store.js) and client preferences have different lifetimes. Test changes to identifiers, cache keys, or schemas against an existing library. |
-| Packaging | [Build](build.mjs), [version rules](version.mjs), [package checks](check-pack.mjs), and [release workflow](.github/workflows/release.yml). Regenerate build output from source. |
+| DSH integration | [Client](src/client.tsx) registers the UI. [Host](src/host.ts) owns remote methods, scheduling, model calls, and tools. Check both ends of a changed method. |
+| Reading and settings | [Reader](src/reader.tsx), [forms](src/forms.tsx), [widgets](src/widgets.tsx), [styles](src/style.css), and [localization](src/i18n.ts). Keep Chinese and English labels in sync. |
+| Subscriptions | [Discovery](src/discover.ts), [feed parsing and OPML](src/feed.ts), and [network requests](src/net.ts). Verify that preview, save, refresh, and reimport preserve the chosen source. |
+| Browser sources | [Login](src/login.ts), [browser and X](src/x.ts), and [social parsers](src/social.ts). Check interactive login, manual preview, and scheduled refresh separately. |
+| State | [SQLite store](src/store.ts) and client preferences have different lifetimes. Test changes to identifiers, cache keys, or schemas against an existing library. |
+| Packaging | [Build](build.ts), [version rules](version.ts), [package checks](check-pack.ts), and [release workflow](.github/workflows/release.yml). Regenerate build output from source. |
 
 ## Reader behavior to preserve
 
@@ -85,10 +85,12 @@ fixtures and logs.
 
 ## Verification
 
+Use strict TypeScript for source, tests, and scripts. Use TSX for React. Node.js 24 runs the scripts directly, so keep TypeScript syntax erasable and include file extensions in local imports. Run `npm run typecheck` before packaging.
+
 Use Node.js 24 and npm. Run `npm ci` on a fresh checkout or after lockfile changes.
 
 - **Code** — Run the affected test file first, for example
-  `node --test test/host.test.js`, then `npm test`. Each case should pass alone.
+  `node --test test/host.test.ts`, then `npm test`. Each case should pass alone.
 - **Browser and UI** — With Chrome installed, run `FEEDS_TEST_CHROME=1 npm test`
   and check for skips. Exercise the changed flow in both locales, with a narrow
   window and keyboard input. Include a short post and a long article.

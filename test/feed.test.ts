@@ -1,0 +1,140 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseFeed, readOPML, exportOPML } from "../src/feed.ts";
+import { Store } from "../src/store.ts";
+import { needs, address } from "../src/common.ts";
+import { download } from "../src/net.ts";
+const base = "https://example.org/rss";
+const xml =
+  '<rss version="2.0"><channel><title>A &amp; B</title><item><title>News</title><guid>1</guid><link>https://example.org/1</link><description><![CDATA[<p>Hello</p><img src="/a.png"><script>alert(1)</script>]]></description></item></channel></rss>';
+test("RSS preserves title and safe text with media", () => {
+  const f = parseFeed(xml, base);
+  assert.equal(f.title, "A & B");
+  assert.deepEqual(f.items[0].body, [
+    { text: "Hello" },
+    { image: "https://example.org/a.png" },
+  ]);
+});
+test("Atom supports published dates, encoded HTML and relative links", () => {
+  const f = parseFeed(
+    '<feed><title>Notes</title><entry><id>2</id><link href="/post"/><published>2026-12-09T00:00:00Z</published><content type="html">&lt;p&gt;One&lt;/p&gt;&lt;p&gt;Two&lt;/p&gt;</content></entry></feed>',
+    base,
+  );
+  assert.equal(f.items[0].body.length, 2);
+  assert.equal(f.items[0].href, "https://example.org/post");
+  assert.ok(f.items[0].date);
+});
+test("refuse HTML error pages and DTDs", () => {
+  assert.throws(() => parseFeed("<html/>", base));
+  assert.throws(() => parseFeed("<!DOCTYPE rss><rss/>", base));
+});
+test("RSSHub IDs, profiles and route prefixes", () => {
+  for (const [kind, input, path] of [
+    ["x", "@test", "twitter/user/test"],
+    ["x", "https://x.com/test", "twitter/user/test"],
+    ["jike", "https://m.okjike.com/users/abc-1", "jike/user/abc-1"],
+    [
+      "zhihu",
+      "https://www.zhihu.com/people/user",
+      "zhihu/people/activities/user",
+    ],
+    ["answers", "user", "zhihu/people/answers/user"],
+    ["posts", "user", "zhihu/posts/people/user"],
+    ["hub", "rsshub://github/test", "github/test"],
+  ])
+    assert.equal(address(kind, input, base), base + "/" + path);
+  assert.throws(() => address("x", "https://other.org/user", base));
+  assert.throws(() => address("rss", "file:///etc/passwd"));
+});
+test("no unexpected local fetch or private DNS destination", async () => {
+  for (const url of [
+    "http://localhost:8123/",
+    "http://[::1]/",
+    "http://192.168.1.1/",
+  ])
+    await assert.rejects(download(url), /公开地址/);
+});
+test("OPML grouping, escaping and deduplication", () => {
+  const row = {
+    name: "A & B",
+    url: base + "?a=1&b=2",
+    group: '组 "A"',
+    kind: "rss",
+  };
+  assert.deepEqual(readOPML(exportOPML([row, row])), [row]);
+});
+test("SQLite retains flags on refresh and cascades unsubscribe", () => {
+  const db = new Store(":memory:"),
+    items = parseFeed(xml, base).items;
+  const id = db.save(
+    { url: base, name: "Example", kind: "rss", group: "test" },
+    items,
+    true,
+  );
+  for (let field of ["star", "seen"] as const)
+    db.mark([items[0].id], field, true);
+  db.save(db.feeds()[0], items);
+  assert.equal(db.entries().length, 1);
+  assert.equal(db.entries()[0].star, 1);
+  assert.equal(db.entries()[0].seen, 1);
+  assert.equal(db.detail(items[0].id).body[0].text, "Hello");
+  db.db.prepare("DELETE FROM feeds WHERE id=?").run(id);
+  assert.deepEqual(db.entries(), []);
+  db.db.close();
+});
+test("skip same-language text for the main reading paths", () => {
+  assert.equal(needs("今天读完了 RSS 指南", "zh-CN"), false);
+  assert.equal(needs("Hello!", "zh-CN"), true);
+  assert.equal(needs("Hello!", "en"), false);
+  assert.equal(needs("新しい記事", "zh-CN"), true);
+});
+test("RSSHub OPML scheme resolves with chosen instance", () => {
+  assert.equal(
+    readOPML(
+      '<opml><body><outline xmlUrl="rsshub://jike/user/example"/></body></opml>',
+      base,
+    )[0].url,
+    base + "/jike/user/example",
+  );
+});
+test("X feed errors distinguish missing configuration from unavailable public posts", async (t) => {
+  const { createServer } = await import("node:http");
+  const server = createServer((req, res) => {
+    res.writeHead(503);
+    res.end(
+      req.url?.endsWith("one")
+        ? "Twitter API is not configured"
+        : "x.com shows logged-out visitors no posts of demo",
+    );
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve()),
+  );
+  t.after(() => server.close());
+  const hub =
+    "http://127.0.0.1:" +
+    (server.address() as import("node:net").AddressInfo).port;
+  await assert.rejects(
+    download(address("x", "@one", hub), hub),
+    /未配置 X 接口/,
+  );
+  await assert.rejects(download(address("x", "@demo", hub), hub), /未登录 X/);
+  await assert.rejects(download(hub + "/other", hub), /HTTP 503/);
+});
+test("OPML keeps RSSHub routes separate from plain feeds", () => {
+  const rows = [
+    "instagram",
+    "jike",
+    "x",
+    "answers",
+    "posts",
+    "zhihu",
+    "hub",
+  ].map((kind) => ({
+    kind,
+    name: kind,
+    url: "https://hub.example/" + kind,
+    group: "Hub",
+  }));
+  assert.deepEqual(readOPML(exportOPML(rows)), rows);
+});

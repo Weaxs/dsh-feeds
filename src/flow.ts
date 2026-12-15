@@ -1,0 +1,156 @@
+import type { Feed, Article, Preferences, AuthorGroup } from "./types.ts";
+import { browserTypes, browserIssues } from "./common.ts";
+export function detect(input: string, manual = "auto") {
+  let value =
+    input.trim().match(/(?:https?|rsshub):\/\/[^\s<>"，。！）】]+/i)?.[0] ||
+    input.trim();
+  if (
+    !["instagramBrowser", "instagram"].includes(manual) &&
+    /^[\w-]+(?:\.[\w-]+)+(?:\/|$)/i.test(value)
+  )
+    value = "https://" + value;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {}
+  const h = u?.hostname.replace(/^(www|m|mobile)\./, "") ?? "",
+    p = u?.pathname || "";
+  let kind = manual;
+  if (kind === "auto" && h === "instagram.com") kind = "instagramBrowser";
+  if (kind === "auto") {
+    kind = value.startsWith("rsshub://")
+      ? "hub"
+      : /^@[\w]+$/.test(value) ||
+          (["x.com", "twitter.com"].includes(h) && /^\/\w+\/?$/.test(p))
+        ? "xBrowser"
+        : ["xhslink.com", "xiaohongshu.com"].includes(h) ||
+            /^[0-9a-f]{24}$/.test(value)
+          ? "xhsBrowser"
+          : h === "zhihu.com" && p.startsWith("/people/")
+            ? "zhihuBrowser"
+            : h === "weibo.com"
+              ? "weiboBrowser"
+              : h === "okjike.com"
+                ? "jike"
+                : "rss";
+  }
+  if (kind === "weiboBrowser" && h === "weibo.com")
+    value = p.match(/^\/(?:u\/)?(\d+)\/?$/)?.[1] || value;
+  if (kind === "zhihuBrowser" && h === "zhihu.com" && p.startsWith("/people/"))
+    value = p.split("/")[2];
+  if (
+    kind === "xhsBrowser" &&
+    h === "xiaohongshu.com" &&
+    p.startsWith("/user/profile/")
+  )
+    value = p.split("/")[3];
+  return {
+    kind,
+    value,
+    short: kind === "xhsBrowser" && h === "xhslink.com",
+    group:
+      {
+        instagramBrowser: "Instagram",
+        instagram: "Instagram",
+        xBrowser: "X",
+        x: "X",
+        xhsBrowser: "小红书",
+        weiboBrowser: "微博",
+        zhihuBrowser: "知乎",
+        zhihu: "知乎",
+        answers: "知乎",
+        posts: "知乎",
+        jike: "即刻",
+        rss: "博客",
+      }[kind] || "",
+  };
+}
+export function due(
+  f: Pick<Feed, "kind" | "updated"> & Partial<Feed>,
+  now = Date.now(),
+) {
+  const browser = Object.hasOwn(browserTypes, f.kind);
+  if (browser && Object.values(browserIssues).includes(f.error ?? ""))
+    return false;
+  return (
+    now - Math.max(f.updated, f.attempt || 0) >= (browser ? 60 : 30) * 60000
+  );
+}
+export function automatic(
+  prefs: Partial<Preferences>,
+  feed: Pick<Feed, "mode">,
+  area: "body" | "list",
+) {
+  if (!prefs.auto) return false;
+  const mode = feed?.mode || "inherit";
+  return mode === "inherit"
+    ? prefs[area] !== false
+    : mode === "both" || area === mode;
+}
+export function sortKey(p: Pick<Article, "date" | "discovered">) {
+  return p.date || p.discovered || 0;
+}
+export function duplicateKey(p: { href?: string; id: string | number }) {
+  try {
+    const u = new URL(p.href ?? "");
+    for (const k of [...u.searchParams.keys()])
+      if (/^(utm_|fbclid|gclid)/i.test(k)) u.searchParams.delete(k);
+    u.hash = "";
+    return u.href;
+  } catch {
+    return p.id;
+  }
+}
+export function filterPosts<
+  T extends {
+    id: string | number;
+    href?: string;
+    title: string;
+    social?: boolean;
+    excerpt?: string;
+  },
+>(posts: T[], dedupe: boolean): (T & { related?: T[] })[] {
+  if (!dedupe) return posts;
+  const found = new Map(),
+    result = [];
+  for (const p of posts) {
+    const key = duplicateKey(p),
+      title = (p.social ? (p.excerpt ?? "") : p.title)
+        .toLowerCase()
+        .replace(/[\p{P}\s]/gu, "");
+    const similar = title.length >= 18 ? title : null;
+    let first = found.get(key) || (similar && found.get(similar));
+    if (first) {
+      first.related.push(p);
+      continue;
+    }
+    first = { ...p, related: [] };
+    found.set(key, first);
+    if (similar) found.set(similar, first);
+    result.push(first);
+  }
+  return result;
+}
+
+export function days(now: number | Date) {
+  const d = new Date(now);
+  const today = d.setHours(0, 0, 0, 0);
+  return { today, yesterday: d.setDate(d.getDate() - 1) };
+}
+export function authorIndex<T extends { id: string }>(
+  feeds: T[],
+  authors: { name: string; ids: string[] }[],
+) {
+  const available = new Set(feeds.map((f) => f.id)),
+    owner = new Map<string, AuthorGroup>();
+  for (const author of authors) {
+    const ids = [
+      ...new Set(
+        author.ids.filter((id) => available.has(id) && !owner.has(id)),
+      ),
+    ];
+    if (ids.length > 1) for (const id of ids) owner.set(id, { ...author, ids });
+  }
+  const primary = (id: string) => owner.get(id)?.ids[0] ?? id;
+  return { owner, primary, shown: feeds.filter((f) => primary(f.id) === f.id) };
+}

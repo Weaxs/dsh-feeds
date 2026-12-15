@@ -97,7 +97,7 @@ aside header b {
   letter-spacing: 1px;
 }
 .brand {
-  background: linear-gradient(145deg, #ff9237, #f45112);
+  background: linear-gradient(145deg, #559aff, #2b54eb 80%);
   color: white;
   display: grid;
   place-items: center;
@@ -106,7 +106,6 @@ aside header b {
   border-radius: 9px;
 }
 .brand svg {
-  stroke-width: 2.8;
   width: 22px;
   height: 22px;
 }

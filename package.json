@@ -2,6 +2,15 @@
   "name": "dsh-feeds",
   "type": "module",
   "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-agent-default-model": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "entities": "^9.0.0",
     "esbuild": "^0.28.2",
     "fast-xml-parser": "^5.12.1",
@@ -10,7 +19,8 @@
     "lucide-react": "^1.91.0",
     "prettier": "^3.10.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "typescript": "~5.9.3"
   },
   "description": "Feeds · RSS, Atom and RSSHub reader with on-demand translation for DeepSeek Harness",
   "files": [
@@ -20,10 +30,11 @@
     "THIRD_PARTY.txt"
   ],
   "scripts": {
-    "build": "node build.mjs",
-    "test": "node --test test/*.test.js",
+    "build": "node build.ts",
+    "test": "node --test test/*.test.ts",
     "pack": "npm run build && npm pack ./dist --ignore-scripts",
-    "check:pack": "node check-pack.mjs"
+    "check:pack": "node check-pack.ts",
+    "typecheck": "tsc --noEmit"
   },
   "engines": {
     "dsh": "0.3.0-rc.2",

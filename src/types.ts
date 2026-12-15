@@ -1,0 +1,108 @@
+export type Subscription = {
+  url: string;
+  kind: string;
+  name: string;
+  group: string;
+  icon?: string;
+  mode?: string;
+};
+export type Feed = Subscription & {
+  id: string;
+  error: string;
+  updated: number;
+  attempt: number;
+};
+export type Block = {
+  text?: string;
+  image?: string;
+  video?: string;
+  code?: boolean;
+  quote?: boolean;
+  heading?: boolean;
+  anchors?: { label: string; url: string }[];
+};
+export type Item = {
+  id: string;
+  title: string;
+  excerpt: string;
+  date: number;
+  body: Block[];
+  author?: string;
+  href?: string;
+  image?: string;
+  video?: boolean;
+  duration?: string;
+  social?: boolean;
+  folded?: boolean;
+  bodyHash?: string;
+};
+export type Article = Omit<Item, "body"> & {
+  feed: string;
+  seen: number;
+  star: number;
+  discovered: number;
+  related?: Article[];
+};
+export type ParsedFeed = {
+  title: string;
+  items: Item[];
+  icon?: string;
+  site?: string;
+};
+export type Model = { provider: string; model: string };
+export type Preferences = {
+  target: string;
+  auto: boolean;
+  list: boolean;
+  body: boolean;
+  background: boolean;
+  backgroundX: boolean;
+  cache: boolean;
+  skip: boolean;
+  rules: string;
+  dedupe: boolean;
+  model: Model | null;
+  hub: string;
+  above?: boolean;
+};
+export type Library = {
+  feeds: Feed[];
+  posts: Article[];
+  prefs: Preferences;
+  revision?: string;
+};
+export type TranslationRequest = {
+  id: string;
+  full?: boolean;
+  part?: number;
+  selection?: string;
+  offsets?: number[];
+  bodyHash?: string;
+};
+export type RefreshRequest = {
+  ids?: string[];
+  auto?: boolean;
+  report?: boolean;
+};
+export type RefreshReport = {
+  updated: number;
+  added: number;
+  errors: string[];
+};
+export type AuthorGroup = { name: string; ids: string[] };
+export type ReaderApi = Pick<
+  import("./host.ts").default,
+  (typeof import("./common.ts").methods)[number]
+> & { ask(prompt: string): void };
+export type TranslateJob = {
+  id: string;
+  live: () => boolean;
+  success: (v: string[]) => void;
+  fail: (e: string) => void;
+};
+export type ReaderActions = {
+  api: ReaderApi;
+  p: Article;
+  ask: (p: Article, selection?: string) => void;
+  copy: (text: string) => void;
+};
