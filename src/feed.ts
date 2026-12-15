@@ -313,3 +313,63 @@ export function exportOPML(feeds: Subscription[]) {
     "</body></opml>"
   );
 }
+
+type JikePost = {
+  type: string;
+  id: string;
+  user?: { username: string };
+  content?: string;
+  createdAt: string;
+  pictures?: { picUrl?: string }[];
+  video?: { image?: { picUrl?: string } };
+};
+export function parseJike(html: string, url: string, id: string): ParsedFeed {
+  const json = html.match(
+    /<script\b[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i,
+  )?.[1];
+  const data = json && JSON.parse(json)?.props?.pageProps;
+  if (data?.user?.username !== id || !Array.isArray(data.posts))
+    throw Error("请检查主页地址和平台");
+  const author = String(data.user.screenName || id);
+  const items = (data.posts as JikePost[]).flatMap((post) => {
+    const path =
+      post?.type === "ORIGINAL_POST"
+        ? "originalPosts"
+        : post?.type === "REPOST"
+          ? "reposts"
+          : "";
+    if (!path || post.user?.username !== id || !/^[\w-]+$/.test(post.id))
+      return [];
+    const href = "https://m.okjike.com/" + path + "/" + post.id;
+    const text = typeof post.content === "string" ? post.content.trim() : "";
+    const body: Block[] = text ? [{ text }] : [];
+    const pictures = post.pictures?.length
+      ? post.pictures
+      : [post.video?.image];
+    for (const pic of pictures) {
+      const image = webUrl(pic?.picUrl || "");
+      if (image) body.push({ image });
+    }
+    if (!body.length) return [];
+    return [
+      {
+        id: hash(url, href),
+        title: text.slice(0, 60) || author,
+        excerpt: text.slice(0, 600),
+        date: Date.parse(post.createdAt) || 0,
+        author,
+        href,
+        body,
+        image: body.find((b) => b.image)?.image,
+        social: true,
+      },
+    ];
+  });
+  if (!items.length) throw Error("未读到即刻动态 / No public Jike posts found");
+  return {
+    title: author + "的即刻动态",
+    site: "https://m.okjike.com/users/" + id,
+    icon: webUrl(data.user.avatarImage?.thumbnailUrl || ""),
+    items,
+  };
+}

@@ -171,3 +171,40 @@ test("reader extracts the article, resolves links and omits page chrome", async 
     [],
   );
 });
+
+test("Jike fallback keeps only this profile's posts and safe images", async () => {
+  const { parseJike } = await import("../src/feed.ts");
+  const user = { username: "author", screenName: "Author" };
+  const post = {
+    user,
+    id: "abc",
+    type: "ORIGINAL_POST",
+    content: "Text",
+    createdAt: "2026-01-20T10:00:00Z",
+    pictures: [
+      { picUrl: "javascript:bad" },
+      { picUrl: "https://example.org/a.jpg" },
+    ],
+  };
+  const html =
+    '<script id="__NEXT_DATA__">' +
+    JSON.stringify({
+      props: {
+        pageProps: {
+          user,
+          posts: [post, { ...post, user: { username: "wrong" } }],
+        },
+      },
+    }) +
+    "</script>";
+  const url = "https://rsshub.app/jike/user/author";
+  const data = parseJike(html, url, "author");
+  assert.equal(data.items.length, 1);
+  assert.equal(data.items[0].href, "https://m.okjike.com/originalPosts/abc");
+  assert.equal(data.items[0].date, Date.parse(post.createdAt));
+  assert.deepEqual(data.items[0].body, [
+    { text: "Text" },
+    { image: "https://example.org/a.jpg" },
+  ]);
+  assert.throws(() => parseJike(html, url, "other"));
+});

@@ -405,6 +405,6 @@ export function useVisibleTranslation(
       observer.disconnect();
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [data, parts, show, prefs, root, onError]);
+  }, [data, parts, show, prefs.target, prefs.cache, root, onError]);
   return [show ? lines : null, busy] as const;
 }

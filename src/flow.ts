@@ -45,7 +45,7 @@ export function detect(input: string, manual = "auto") {
             ? "zhihuBrowser"
             : h === "weibo.com"
               ? "weiboBrowser"
-              : h === "okjike.com"
+              : h === "okjike.com" || h === "okjk.co"
                 ? "jike"
                 : "rss";
   }
@@ -62,7 +62,9 @@ export function detect(input: string, manual = "auto") {
   return {
     kind,
     value,
-    short: kind === "xhsBrowser" && h === "xhslink.com",
+    short:
+      (kind === "xhsBrowser" && h === "xhslink.com") ||
+      (kind === "jike" && h === "okjk.co"),
     group:
       {
         instagramBrowser: "Instagram",

@@ -276,7 +276,17 @@ function Row({
       clearTimeout(timer);
       observer.disconnect();
     };
-  }, [p.id, p.excerpt, p.title, prefs, f.mode]);
+  }, [
+    p.id,
+    p.excerpt,
+    p.title,
+    prefs.auto,
+    prefs.list,
+    prefs.skip,
+    prefs.target,
+    prefs.cache,
+    f.mode,
+  ]);
   return (
     <div
       ref={ref}

@@ -28,6 +28,7 @@ import {
   extractArticle,
   hash,
   parseFeed,
+  parseJike,
   readOPML,
   exportOPML,
 } from "./feed.ts";
@@ -249,11 +250,20 @@ export default class Feeds extends TypertRemoteService {
   ): Promise<ParsedFeed> {
     if (Object.hasOwn(browserTypes, kind))
       return this.x.read(url, kind, background);
-    return parseFeed(
-      await download(url, kind === "rss" ? "" : this.store.prefs.hub),
-      url,
-      kind,
-    );
+    try {
+      return parseFeed(
+        await download(url, kind === "rss" ? "" : this.store.prefs.hub),
+        url,
+        kind,
+      );
+    } catch (error) {
+      const id =
+        kind === "jike" &&
+        url.match(/^https:\/\/rsshub\.app\/jike\/user\/([\w-]+)$/)?.[1];
+      if (!id) throw error;
+      const site = "https://m.okjike.com/users/" + id;
+      return parseJike(await download(site), url, id);
+    }
   }
   async preview(request: {
     kind?: string;
@@ -269,7 +279,12 @@ export default class Feeds extends TypertRemoteService {
       const u = new URL(value);
       if (u.protocol !== "https:" || u.port || u.username || u.password)
         throw Error("请检查主页地址和平台");
-      value = await download(u.href, "", 0, true);
+      value = await download(
+        u.href,
+        "",
+        0,
+        kind === "jike" ? "jike" : "xhsBrowser",
+      );
     }
     let url = address(kind, value, request.hub ?? this.store.prefs.hub);
     const existing = () => this.store.feeds().find((f) => f.url === url)?.id;
@@ -567,6 +582,12 @@ export default class Feeds extends TypertRemoteService {
     if (!Object.hasOwn(targets, target)) throw Error("无效目标语言");
     if (!webUrl(hub) || new URL(hub).search)
       throw Error("请检查 RSSHub 实例地址");
+    // Remember the pre-upgrade route for legacy hashes, even across restarts.
+    const previous = this.store.prefs.model ?? this.current();
+    if (previous)
+      this.store.db
+        .prepare("INSERT OR IGNORE INTO settings VALUES(2,?)")
+        .run(JSON.stringify(previous));
     this.store.prefs = {
       auto: !!auto,
       list: request.list !== false,
@@ -589,7 +610,6 @@ export default class Feeds extends TypertRemoteService {
     const { model, target, skip: skipSameLanguage, cache } = this.store.prefs;
     const skip = skipSameLanguage && request.selection === undefined;
     const route = model || this.current();
-    if (!route) throw Error("请先在 DSH 设置默认模型");
     const item = request.bodyHash
       ? this.store.original(id, request.bodyHash)
       : this.store.detail(id);
@@ -621,18 +641,41 @@ export default class Feeds extends TypertRemoteService {
     const lookup = cache
       ? this.store.db.prepare("SELECT result FROM translations WHERE k=?")
       : null;
-    const keyFor = (values: string[]) =>
-      skip
-        ? hash(id, target, route, values)
-        : hash(id, target, route, values, "force");
+    const keyFor = (values: string[], legacy?: Model) =>
+      hash(id, target, legacy ?? "shared", values, ...(skip ? [] : ["force"]));
+    const prior =
+      lookup &&
+      this.store.db.prepare("SELECT json FROM settings WHERE id=2").get()?.json;
+    const legacyRoutes = [
+      route,
+      prior ? (JSON.parse(String(prior)) as Model) : null,
+      lookup && model ? this.current() : null,
+    ];
+    const read = (values: string[]) => {
+      if (!lookup) return;
+      const key = keyFor(values);
+      const cached = lookup.get(key);
+      if (cached) return cached;
+      for (const candidate of legacyRoutes) {
+        if (!candidate) continue;
+        const oldKey = keyFor(values, candidate);
+        const old = lookup.get(oldKey);
+        if (old) {
+          this.store.db
+            .prepare("UPDATE translations SET k=? WHERE k=?")
+            .run(key, oldKey);
+          return old;
+        }
+      }
+    };
     // Packages before per-paragraph caching stored complete batches.
-    const old = lookup?.get(keyFor(lines));
+    const old = read(lines);
     if (old) return JSON.parse(old.result as string);
     const missing = new Map();
     const results = lines.map((line) => {
       if (!line || (skip && !needs(line, target))) return line;
       const key = keyFor([line]);
-      const saved = lookup?.get(key);
+      const saved = read([line]);
       if (saved) return JSON.parse(saved.result as string)[0];
       const active = this.pending.get(key);
       if (active) return active;
@@ -640,6 +683,7 @@ export default class Feeds extends TypertRemoteService {
       return null;
     });
     if (missing.size) {
+      if (!route) throw Error("请先在 DSH 设置默认模型");
       const batch = this.runTranslation(
         [...missing.values()],
         target,

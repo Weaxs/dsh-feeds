@@ -33,7 +33,7 @@ dsh web
 | Zhihu | A profile URL | Chrome for activity, or RSSHub for activity, answers, and articles |
 | Weibo | A numeric UID or profile URL | Chrome |
 | Xiaohongshu | A profile URL, profile ID, or share text | Chrome |
-| Jike | A profile URL or user ID | RSSHub |
+| Jike | A profile URL, okjk.co share link or user ID | RSSHub, with public profile fallback if rsshub.app fails |
 | Other RSSHub sources | An `rsshub://` URL or a route under **Advanced** | Your chosen RSSHub instance |
 
 **For Instagram**, paste the profile URL or select **Instagram** before typing a username like `@photo.diary`. A bare `@handle` otherwise defaults to X. Feeds reads the profile grid. You’ll get thumbnails and links to posts and Reels, sometimes with an image description in place of the caption. Open the original for the full post. Stories aren’t included. Instagram may ask you to sign in during a later refresh even if the first preview worked. Your saved posts stay available.
@@ -101,7 +101,7 @@ Right-click a feed or group to rename it or mark it read. **Unsubscribe** remove
 <summary>Local data and privacy</summary>
 
 - The library lives in `DSH_HOME/storages/dsh-feeds/reader.sqlite`. The dedicated Chrome session lives in `x-chrome` beside it. Feeds doesn’t export cookies. Reading position, layout, and Read Later are local to the client.
-- Cached translations depend on the text, model, and target language. Disabling the cache skips reads and writes and keeps existing entries on disk.
+- Changing models keeps existing translations for the same text and target language. New translations use the selected model. Disabling the cache skips reads and writes and keeps existing entries on disk.
 - Feed requests accept public HTTP(S) URLs and an explicitly configured local RSSHub instance. The response limit is 12 MiB. Remote images and videos load directly from their hosts.
 - OPML exports contain feed URLs, which can include private parameters. Keep them private. Other readers may not recognize browser feeds. Import deduplicates by URL and keeps the innermost group.
 - DSH agents can search the library with `feeds_search` and read one or more posts with `feeds_read`.

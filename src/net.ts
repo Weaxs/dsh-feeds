@@ -7,7 +7,7 @@ export async function download(
   url: string,
   hub = "",
   hops = 0,
-  profile = false,
+  profile: "jike" | "xhsBrowser" | false = false,
 ): Promise<string> {
   const u = new URL(url);
   if (!webUrl(url) || hops > 5) throw Error("订阅地址或重定向无效");
@@ -63,8 +63,26 @@ export async function download(
         "rsshub.app 将 X 请求重定向到了 404 页面。请换用支持 X 的 RSSHub 实例。",
       );
     if (profile) {
-      if (next.protocol !== "https:" || next.username || next.password)
+      if (
+        next.protocol !== "https:" ||
+        next.port ||
+        next.username ||
+        next.password
+      )
         throw Error("请检查主页地址和平台");
+      if (profile === "jike") {
+        const user = next.pathname.match(/^\/users?\/([\w-]+)\/?$/i);
+        if (
+          user &&
+          ["m.okjike.com", "okjike.com", "www.okjike.com"].includes(
+            next.hostname,
+          )
+        )
+          return user[1];
+        if (next.hostname === "okjk.co")
+          return download(next.href, "", hops + 1, profile);
+        throw Error("请使用即刻个人主页链接 / Use a Jike profile link");
+      }
       if (
         ["www.xiaohongshu.com", "xiaohongshu.com"].includes(next.hostname) &&
         next.pathname.startsWith("/user/profile/")

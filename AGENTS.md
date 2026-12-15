@@ -108,6 +108,8 @@ tests, DSH Web, and desktop checks.
 
 ## Releases
 
+Default to a patch release (increment the third number) unless a minor or major bump is requested. Skip withdrawn versions such as v0.2.0.
+
 Keep the source package private. Omit the root version from both package.json
 and package-lock.json. Local builds generate a development version in dist/.
 To simulate a prerelease without publishing, run

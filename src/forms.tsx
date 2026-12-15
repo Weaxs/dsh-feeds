@@ -881,8 +881,11 @@ export function Form({
                   )}
                   {source !== "rss" && !Object.hasOwn(browserTypes, source) && (
                     <p className="sm">
-                      {t("通过 RSSHub 获取 · ")}
-                      {route || opts.hub}
+                      {parsed.short
+                        ? en
+                          ? "Preview to resolve the Jike profile"
+                          : "预览时解析即刻个人主页"
+                        : t("通过 RSSHub 获取 · ") + (route || opts.hub)}
                     </p>
                   )}
                 </details>

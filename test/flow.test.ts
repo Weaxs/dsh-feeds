@@ -252,3 +252,13 @@ test("photo feeds default to photos and explicit layout wins", async () => {
   assert.equal(health({ ...feed, error: browserIssues.login }), "login");
   assert.equal(health({ ...feed, error: "404" }), "failed");
 });
+
+test("Jike profile shares work with automatic and explicit detection", () => {
+  for (const mode of ["auto", "jike"]) {
+    const result = detect("分享 https://okjk.co/Gy6lzK。", mode);
+    assert.equal(result.kind, "jike");
+    assert.equal(result.short, true);
+    assert.equal(result.value, "https://okjk.co/Gy6lzK");
+  }
+  assert.equal(detect("okjk.co.evil.example/abc").short, false);
+});

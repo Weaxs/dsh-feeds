@@ -27,7 +27,10 @@ function testService(ctx: {
   effect: (start: () => () => void) => void;
   tools: { register: (tool: Tool) => void };
 }) {
-  return new Feeds(ctx as unknown as import("@deepseek-ai/cordis").Context);
+  return new Feeds({
+    get: () => undefined,
+    ...ctx,
+  } as unknown as import("@deepseek-ai/cordis").Context);
 }
 const host = testService({
   effect() {},
@@ -461,4 +464,39 @@ test("the saved full article reopens until the source changes", async () => {
   assert.deepEqual((await host.article({ id: item.id })).body, body);
   host.store.save(f, [{ ...first, href: "https://example.org/change" }]);
   assert.deepEqual((await host.article({ id: item.id })).body, first.body);
+});
+
+test("switching models reuses old translations but a new language uses the selected model", async () => {
+  const { hash } = await import("../src/feed.ts");
+  const saved = host.runTranslation;
+  const original = host.store.prefs;
+  const key = hash("id1", original.target, original.model, ["detail"], "force");
+  host.store.db
+    .prepare("INSERT INTO translations VALUES(?,?,?)")
+    .run(key, "id1", '["细节"]');
+  const calls: string[] = [];
+  try {
+    host.runTranslation = async (lines, target, model) => {
+      calls.push(model.model + "-" + target);
+      return lines.map((x) => "new " + x);
+    };
+    const req = { id: "id1", selection: "detail" };
+    await host.saveOptions({
+      ...original,
+      model: { provider: "test", model: "next" },
+    });
+    assert.deepEqual(await host.translatePost(req), ["细节"]);
+    assert.deepEqual(calls, []);
+    await host.saveOptions({ ...host.store.prefs, target: "ja" });
+    await host.translatePost(req);
+    await host.saveOptions({ ...host.store.prefs, model: original.model });
+    await host.translatePost(req);
+    assert.deepEqual(calls, ["next-ja"]);
+    assert.equal(
+      host.store.db.prepare("SELECT count(*) AS n FROM translations").get()?.n,
+      2,
+    );
+  } finally {
+    host.runTranslation = saved;
+  }
 });
