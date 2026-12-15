@@ -71,6 +71,7 @@ export type Library = {
   posts: Article[];
   prefs: Preferences;
   revision?: string;
+  ruleScope?: string;
 };
 export type TranslationRequest = {
   id: string;

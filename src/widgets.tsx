@@ -1,4 +1,11 @@
-import type { Article, Block, Item, Preferences, ReaderApi } from "./types.ts";
+import type {
+  Feed,
+  Article,
+  Block,
+  Item,
+  Preferences,
+  ReaderApi,
+} from "./types.ts";
 import { useEffect, useState, useRef } from "react";
 import { links } from "./reading.ts";
 import { useCopy, messageOf } from "./i18n.ts";
@@ -244,29 +251,48 @@ export function usePref<T>(key: string, fallback: T) {
 }
 export function useRules(
   api: ReaderApi,
-  prefs: Partial<Preferences>,
+  ruleScope: string,
   items: Article[],
   toast: (message: string) => void,
+  feeds: ReadonlyMap<string, Feed>,
   revision?: string,
 ): Record<string, string> {
-  const [state, set] = useState<{
-    key?: string;
-    actions?: Record<string, string>;
-  }>({});
-  const key = JSON.stringify([prefs.rules, prefs.model]);
-  const ids = items.map((p) => p.id);
+  const [decisions, set] = useState<
+    Record<string, { input: string; action: string }>
+  >({});
+  const inputs = new Map<string, string>();
+  const actions: Record<string, string> = {};
+  if (ruleScope)
+    for (const p of items) {
+      const input = JSON.stringify([
+        ruleScope,
+        feeds.get(p.feed)?.name,
+        p.title,
+        p.excerpt,
+      ]);
+      inputs.set(p.id, input);
+      if (decisions[p.id]?.input === input)
+        actions[p.id] = decisions[p.id].action;
+    }
+  const ids = [...inputs.keys()];
   useEffect(() => {
-    if (!prefs.rules) return;
+    if (!ruleScope) return;
     let live = true,
       timer: ReturnType<typeof setTimeout>;
     async function run(left: string[]) {
       try {
         const result = await api.classify({ ids: left });
         if (!live) return;
-        set((old) => ({
-          key,
-          actions: { ...(old.key === key ? old.actions : {}), ...result },
-        }));
+        set((old) => {
+          const next: typeof old = {};
+          for (const id of ids)
+            if (old[id]?.input === inputs.get(id)) next[id] = old[id];
+          for (const [id, action] of Object.entries(result)) {
+            const input = inputs.get(id);
+            if (input) next[id] = { input, action };
+          }
+          return next;
+        });
         const next = left.filter((id) => !result[id]);
         if (next.length && next.length < left.length)
           timer = setTimeout(() => run(next), 500);
@@ -279,8 +305,8 @@ export function useRules(
       live = false;
       clearTimeout(timer);
     };
-  }, [key, ids.join(","), revision]);
-  return state.key === key ? (state.actions ?? {}) : {};
+  }, [ruleScope, ids.join(","), revision]);
+  return actions;
 }
 
 // Send only the paragraphs still on screen after the reading delay.

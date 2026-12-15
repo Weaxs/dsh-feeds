@@ -156,93 +156,86 @@ export class XReader {
       );
     }
   }
-  read(url: string, kind = "xBrowser", background = false) {
-    return this.enqueue(async () => {
-      if (!Object.hasOwn(browserTypes, kind) || address(kind, url) !== url)
-        throw Error("请检查主页地址和平台");
-      if (
-        this.loginOpen() ||
-        (kind !== "instagramBrowser" && !existsSync(this.dir))
-      )
-        throw Error(browserIssues.login);
-      const minimized = background && kind === "xBrowser";
-      const ctx = await this.launch(background && !minimized, minimized);
-      try {
-        const page = ctx.pages()[0] || (await ctx.newPage());
-        if (minimized) {
-          const session = await ctx.newCDPSession(page);
-          try {
-            const { windowId } = await session.send(
-              "Browser.getWindowForTarget",
-            );
-            await session.send("Browser.setWindowBounds", {
-              windowId,
-              bounds: { windowState: "minimized" },
-            });
-          } catch {
-          } finally {
-            await session.detach();
-          }
-        }
-        if (kind !== "xBrowser") {
-          const avatars = new Map();
-          if (kind === "weiboBrowser")
-            page.on("response", (response) => {
-              const u = new URL(response.url());
-              if (
-                u.protocol === "https:" &&
-                /^tvax\d+\.sinaimg\.cn$/.test(u.hostname) &&
-                response.ok()
-              )
-                avatars.set(u.href, response);
-            });
-          await page.goto(url, {
-            waitUntil: "domcontentloaded",
-            timeout: 20000,
-          });
-          const feed = await readSocial(page, kind, url);
-          if (kind === "weiboBrowser")
-            feed.icon = await weiboIcon(avatars.get(feed.icon));
-          return feed;
-        }
-        let status;
-        page.on("response", (r) => {
-          if (
-            r.request().isNavigationRequest() &&
-            r.frame() === page.mainFrame()
-          )
-            status = r.status();
-        });
+  async read(url: string, kind = "xBrowser", background = false) {
+    if (!Object.hasOwn(browserTypes, kind) || address(kind, url) !== url)
+      throw Error("请检查主页地址和平台");
+    if (
+      this.loginOpen() ||
+      (kind !== "instagramBrowser" && !existsSync(this.dir))
+    )
+      throw Error(browserIssues.login);
+    const minimized = background && kind === "xBrowser";
+    const ctx = await this.launch(background && !minimized, minimized);
+    try {
+      const page = ctx.pages()[0] || (await ctx.newPage());
+      if (minimized) {
+        const session = await ctx.newCDPSession(page);
         try {
-          await page.goto(url, {
-            waitUntil: "domcontentloaded",
-            timeout: 20000,
+          const { windowId } = await session.send("Browser.getWindowForTarget");
+          await session.send("Browser.setWindowBounds", {
+            windowId,
+            bounds: { windowState: "minimized" },
           });
         } catch {
-          if ([401, 403, 429].includes(status ?? 0))
-            throw Error(browserIssues.limited);
-          throw Error("无法打开 X，请检查网络连接。");
+        } finally {
+          await session.detach();
         }
-        await page
-          .locator('article a[href*="/status/"]')
-          .first()
-          .waitFor({ timeout: 15000 })
-          .catch(() => {});
-        const current = new URL(page.url());
-        if (current.origin + current.pathname.toLowerCase() !== url)
-          throw Error(browserIssues.login);
-        const posts = [];
-        for (let i = 0; i < 4; i++) {
-          posts.push(...(await page.evaluate(extractPosts)));
-          if (i === 3 || !posts.length) break;
-          await page.mouse.wheel(0, 900);
-          await page.waitForTimeout(650);
-        }
-        return xFeed(url, posts);
-      } finally {
-        await ctx.close();
       }
-    });
+      if (kind !== "xBrowser") {
+        const avatars = new Map();
+        if (kind === "weiboBrowser")
+          page.on("response", (response) => {
+            const u = new URL(response.url());
+            if (
+              u.protocol === "https:" &&
+              /^tvax\d+\.sinaimg\.cn$/.test(u.hostname) &&
+              response.ok()
+            )
+              avatars.set(u.href, response);
+          });
+        await page.goto(url, {
+          waitUntil: "domcontentloaded",
+          timeout: 20000,
+        });
+        const feed = await readSocial(page, kind, url);
+        if (kind === "weiboBrowser")
+          feed.icon = await weiboIcon(avatars.get(feed.icon));
+        return feed;
+      }
+      let status;
+      page.on("response", (r) => {
+        if (r.request().isNavigationRequest() && r.frame() === page.mainFrame())
+          status = r.status();
+      });
+      try {
+        await page.goto(url, {
+          waitUntil: "domcontentloaded",
+          timeout: 20000,
+        });
+      } catch {
+        if ([401, 403, 429].includes(status ?? 0))
+          throw Error(browserIssues.limited);
+        throw Error("无法打开 X，请检查网络连接。");
+      }
+      await page
+        .locator('article a[href*="/status/"]')
+        .first()
+        .waitFor({ timeout: 15000 })
+        .catch(() => {});
+      const current = new URL(page.url());
+      if (current.origin + current.pathname.toLowerCase() !== url)
+        throw Error(browserIssues.login);
+      const posts = [];
+      for (let i = 0; i < 4; i++) {
+        posts.push(...(await page.evaluate(extractPosts)));
+        if (i === 3 || !posts.length) break;
+        await page.mouse.wheel(0, 900);
+        await page.waitForTimeout(650);
+      }
+      return xFeed(url, posts);
+    } finally {
+      await ctx.close();
+    }
   }
 }
 

@@ -54,7 +54,14 @@ const api: Partial<ReaderApi> = {
       titles: ["Post"],
     };
   },
-  snapshot: async () => structuredClone(state),
+  classify: async () => {
+    if (state.revision === "edited") throw Error("offline");
+    return { a: "hide" };
+  },
+  snapshot: async () => ({
+    ...structuredClone(state),
+    ruleScope: state.prefs.rules,
+  }),
   article: async ({ id }) => ({
     ...state.posts.find((p) => p.id === id)!,
     body: demo
@@ -72,6 +79,9 @@ const api: Partial<ReaderApi> = {
   }),
   mark: async (req) => {
     window.marks.push(req);
+    if (req.key === "seen")
+      for (const post of state.posts)
+        if (req.ids.includes(post.id)) post.seen = Number(req.value);
     return true;
   },
   translatePost: async (req) => {

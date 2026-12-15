@@ -1,7 +1,7 @@
 import type { Feed, AuthorGroup, ReaderActions } from "./types.ts";
 import { useState, useEffect } from "react";
 import { useCopy, messageOf } from "./i18n.ts";
-import { needs } from "./common.ts";
+
 export function platform(f: Pick<Feed, "kind">, en: boolean) {
   return (
     (
@@ -116,11 +116,9 @@ export function Selection({
   api,
   p,
   ask,
-  target,
   copy,
 }: ReaderActions & {
   root: React.RefObject<HTMLDivElement | null>;
-  target: string;
 }) {
   const { en, errorText } = useCopy(),
     [sel, S] = useState<{
@@ -209,11 +207,10 @@ export function Selection({
         >
           {en ? "Copy" : "复制"}
         </button>
-        {needs(sel.text, target) && (
-          <button disabled={sel.pending} onClick={translate}>
-            {en ? "Translate" : "翻译"}
-          </button>
-        )}
+
+        <button disabled={sel.pending} onClick={translate}>
+          {en ? "Translate" : "翻译"}
+        </button>
         <button onClick={() => ask(p, sel.text)}>
           {en ? "Ask DeepSeek" : "问 DeepSeek"}
         </button>

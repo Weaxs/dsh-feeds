@@ -1,3 +1,4 @@
+import { detect as detectLanguage } from "tinyld/light";
 import type { Preferences } from "./types.ts";
 export const defaultPreferences: Preferences = {
   target: "zh-CN",
@@ -207,7 +208,16 @@ export function needs(text: string, lang: string) {
   const str = text.replace(/https?:\/\/\S+/g, "");
   const letters = str.match(/\p{L}/gu)?.length || 0;
   if (!letters) return false;
-  if (lang === "en" && /^[\x00-\x7F\s’‘“”–—…]+$/.test(str)) return false;
+  if (lang === "en" && /^[\x00-\x7F\s’‘“”–—…]+$/.test(str)) {
+    // The light detector often abstains on greetings. Translate other uncertain text.
+    if (
+      /^\s*(?:hello|hi|hey|yes|no|thanks|thank you|goodbye|okay|ok)[!.?\s]*$/i.test(
+        str,
+      )
+    )
+      return false;
+    return detectLanguage(str) !== "en";
+  }
   if (lang.startsWith("zh"))
     return (
       /[ぁ-ヿ가-힣]/.test(str) ||

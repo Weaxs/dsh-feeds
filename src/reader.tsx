@@ -603,14 +603,7 @@ function Detail({
           ))}
         </details>
       )}
-      <Selection
-        root={root}
-        api={api}
-        p={p}
-        copy={copy}
-        ask={ask}
-        target={prefs.target}
-      />
+      <Selection root={root} api={api} p={p} copy={copy} ask={ask} />
       <div className="tools">
         <button onClick={() => step(-1)} title={t("上一篇 K")}>
           <ChevronUp />
@@ -787,14 +780,13 @@ export function Reader({ api }: { api: ReaderApi }) {
     if (id !== rev.current || d.unchanged) return;
     setData((old) => {
       const known = new Set(old.posts.map((p) => p.id));
-      const pending =
-        revision && old.posts.length
-          ? new Set(
-              d.posts
-                .filter((p) => old.pending?.has(p.id) || !known.has(p.id))
-                .map((p) => p.id),
-            )
-          : undefined;
+      const pending = old.posts.length
+        ? new Set(
+            d.posts
+              .filter((p) => old.pending?.has(p.id) || !known.has(p.id))
+              .map((p) => p.id),
+          )
+        : undefined;
       return {
         ...d,
         pending,
@@ -890,9 +882,11 @@ export function Reader({ api }: { api: ReaderApi }) {
   const arrivals = matching.length - candidates.length;
   const actions = useRules(
     api,
-    prefs,
+    data.ruleScope ??
+      (prefs.rules ? JSON.stringify([prefs.rules, prefs.model]) : ""),
     candidates.slice(0, limit),
     toast,
+    byId,
     data.revision,
   );
   const hidden = candidates.filter(
@@ -1049,7 +1043,8 @@ export function Reader({ api }: { api: ReaderApi }) {
       }
     }
     if (!next) return toast(t("已到列表边界"));
-    setLimit(Math.max(limit, list.indexOf(next) + 1));
+    const nextId = next.id;
+    setLimit(Math.max(limit, list.findIndex((item) => item.id === nextId) + 1));
     choose(next);
     requestAnimationFrame(() =>
       feed.current?.querySelector(".sel")?.scrollIntoView({ block: "nearest" }),

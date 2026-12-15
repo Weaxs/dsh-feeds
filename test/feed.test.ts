@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseFeed, readOPML, exportOPML } from "../src/feed.ts";
+import { hash, parseFeed, readOPML, exportOPML } from "../src/feed.ts";
 import { Store } from "../src/store.ts";
 import { needs, address } from "../src/common.ts";
 import { download } from "../src/net.ts";
@@ -137,4 +137,20 @@ test("OPML keeps RSSHub routes separate from plain feeds", () => {
     group: "Hub",
   }));
   assert.deepEqual(readOPML(exportOPML(rows)), rows);
+});
+
+test("an edit timestamp is not a publication date", () => {
+  const [unknown, dated] = parseFeed(
+    "<feed><entry><title>A</title><updated>2026-12-15T10:00:00Z</updated></entry><entry><title>B</title><published>2020-01-01T00:00:00Z</published><updated>2026-12-15T10:00:00Z</updated></entry></feed>",
+    base,
+  ).items;
+  assert.equal(unknown.date, 0);
+  assert.equal(unknown.id, hash(base, ["A", Date.UTC(2026, 11, 15, 10), ""]));
+  assert.equal(dated.date, Date.UTC(2020, 0, 1));
+});
+test("ASCII alone does not mean English", () => {
+  assert.ok(needs("Bonjour tout le monde", "en"));
+  assert.ok(needs("Hola mundo", "en"));
+  for (const word of ["Hola!", "Danke", "Adios"]) assert.ok(needs(word, "en"));
+  assert.equal(needs("This is an English sentence.", "en"), false);
 });

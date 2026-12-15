@@ -161,10 +161,19 @@ export function parseFeed(xml: string, url: string, kind = "rss"): ParsedFeed {
         );
       if (!raw && name) body.push({ text: name });
       const date =
-        Date.parse(
-          text(e.published || e.pubDate || e.updated || e["dc:date"]),
-        ) || 0;
-      const id = hash(url, text(e.guid || e.id) || href || [name, date, raw]);
+        Date.parse(text(e.published || e.pubDate || e["dc:date"])) || 0;
+      // Keep the original identity for legacy items without a GUID or link.
+      const id = hash(
+        url,
+        text(e.guid || e.id) ||
+          href || [
+            name,
+            Date.parse(
+              text(e.published || e.pubDate || e.updated || e["dc:date"]),
+            ) || 0,
+            raw,
+          ],
+      );
       const excerpt = (raw || name).slice(0, social ? 600 : 180);
       return {
         id,

@@ -98,6 +98,10 @@ test(
     assert.deepEqual(await page.evaluate(() => window.marks), [
       { ids: ["a"], key: "seen", value: true },
     ]);
+    await page.locator("main").focus();
+    await page.keyboard.press("r");
+    await page.locator("#msg").waitFor();
+    assert.equal(await page.locator("#feed .row").count(), 1);
     await page.locator(".arrivals").click();
     assert.equal(await page.locator("#feed .row").count(), 2);
     await page.locator("aside .nav.active").click({ button: "right" });
@@ -107,6 +111,20 @@ test(
       { ids: ["b"], key: "seen", value: true },
       { ids: ["b"], key: "seen", value: false },
     ]);
+    await page.evaluate(() => {
+      window.state.prefs.rules = "hide giveaways";
+      window.state.revision = "filter";
+      window.focusChange(true);
+    });
+    await page.locator("#feed .row").nth(1).waitFor({ state: "detached" });
+    assert.equal(await page.locator("#feed .row").count(), 1);
+    await page.evaluate(() => {
+      window.state.posts[1].title = "Edited";
+      window.state.revision = "edited";
+      window.focusChange(true);
+    });
+    await page.locator("#msg").filter({ hasText: "offline" }).waitFor();
+    assert.equal(await page.locator("#feed .row").count(), 2);
     assert.deepEqual(errors, []);
   },
 );
@@ -200,5 +218,56 @@ test(
       assert.deepEqual(errors, []);
       await page.close();
     }
+  },
+);
+
+test(
+  "deduplicated keyboard navigation extends the list beyond 80 items",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles } = await build({
+      entryPoints: ["test/fixtures/reader.tsx"],
+      jsx: "automatic",
+      loader: { ".css": "text" },
+      bundle: true,
+      write: false,
+    });
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 660 },
+    });
+    page.setDefaultTimeout(4000);
+    await page.route("http://localhost:9123/", (r) =>
+      r.fulfill({
+        contentType: "text/html",
+        body: '<div id="app" style="height:600px"></div>',
+      }),
+    );
+    await page.goto("http://localhost:9123/");
+    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.locator("#feed .row").first().waitFor();
+    await page.evaluate(() => {
+      window.state.prefs.dedupe = true;
+      window.state.posts = Array.from({ length: 81 }, (_, i) => ({
+        ...window.state.posts[0],
+        title: "Story " + i,
+        id: String(i),
+      }));
+      window.state.revision = "many";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.locator(".arrivals").click();
+    await page
+      .locator("#feed .row")
+      .nth(79)
+      .evaluate((el) => (el as HTMLElement).click());
+    await page.locator("main").focus();
+    await page.keyboard.press("j");
+    await page.getByRole("heading", { name: "Story 80" }).waitFor();
+    assert.equal(await page.locator("#feed .row.sel").count(), 1);
   },
 );

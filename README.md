@@ -60,7 +60,7 @@ Click the translation icon above a post, or select just the sentence you’re st
 
 <img src="https://raw.githubusercontent.com/Weaxs/dsh-feeds/main/docs/images/translation.png" alt="English paragraphs followed by their Chinese translations in the reader" width="520">
 
-**Automatic translation is on by default.** Visible foreign-language titles, previews, and paragraphs go to your selected model, which may charge for usage. Feeds starts with the DSH default model and Simplified Chinese. Turn off list translation if you only want to translate posts you open. Turn off automatic translation entirely to translate on demand.
+**Automatic translation is on by default.** Visible foreign-language titles, previews, and paragraphs go to your selected model, which may charge for usage. Feeds starts with the DSH default model and Simplified Chinese. Turn off list translation if you only want to translate posts you open. Turn off automatic translation entirely to translate on demand. Language detection runs locally and can misidentify short phrases. Select the original text and choose **Translate** to bypass the language check.
 
 You can also select a passage and ask DeepSeek about it. Feeds appends the passage to a chat draft. You decide when to send it.
 

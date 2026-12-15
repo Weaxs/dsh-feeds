@@ -111,7 +111,11 @@ test("filter opt-in, cache, rule change and invalid output", async () => {
   host.generate = async () => ["other"];
   await assert.rejects(host.classify(req), /格式/);
 });
-test("refresh preserves cached content on failure, tracks additions and avoids repeated polling", async () => {
+test("refresh preserves cached content on failure, tracks additions and avoids repeated polling", async (t) => {
+  const original = host.loadFeed;
+  t.after(() => {
+    host.loadFeed = original;
+  });
   host.loadFeed = async () => {
     throw Error("offline");
   };
@@ -342,4 +346,58 @@ test("saved posts remain searchable without exporting or refreshing an unsubscri
     added: 0,
     errors: [],
   });
+});
+
+test("explicit selection bypasses same language skipping", async (t) => {
+  host.store.prefs = { ...host.store.prefs, target: "en", skip: true };
+  const generate = t.mock.method(host, "generate", async () => ["Translated"]);
+  assert.deepEqual(
+    await host.translatePost({
+      id: "id1",
+      selection: "A detail not in the teaser.",
+    }),
+    ["Translated"],
+  );
+  assert.equal(generate.mock.callCount(), 1);
+});
+
+test("queued X jobs check the current settings before opening Chrome", async (t) => {
+  const url = "https://x.com/example";
+  const xid = host.store.save({ ...f, kind: "xBrowser", url }, [], true);
+  host.store.db.prepare("UPDATE feeds SET updated=0 WHERE id=?").run(xid);
+  host.store.prefs = {
+    ...host.store.prefs,
+    background: true,
+    backgroundX: true,
+  };
+  const read = t.mock.method(host.x, "read", async () => ({
+    title: "Test",
+    items: [],
+  }));
+  const pending = host.refresh({ auto: true, report: true });
+  host.store.prefs = { ...host.store.prefs, backgroundX: false };
+  await pending;
+  assert.equal(read.mock.callCount(), 0);
+  const feed = host.store.feeds().find((f) => f.id === xid)!;
+  assert.equal(feed.attempt, 0);
+  assert.equal(feed.error, "");
+  host.store.prefs = { ...host.store.prefs, backgroundX: true };
+  const queued = host.refresh({ auto: true, report: true });
+  host.store.prefs = { ...host.store.prefs, backgroundX: false };
+  const manual = host.refresh({ ids: [xid], report: true });
+  await queued;
+  assert.equal((await manual).updated, 1);
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal(read.mock.calls[0].arguments[2], false);
+});
+
+test("changing the inherited model invalidates filter decisions", async (t) => {
+  host.store.prefs = { ...host.store.prefs, rules: "hide ads", model: null };
+  let model = "first";
+  t.mock.method(host, "current", () => ({ provider: "test", model }));
+  const snapshot = await host.snapshot();
+  model = "second";
+  const updated = await host.snapshot({ revision: snapshot.revision });
+  assert.ok(updated.ruleScope);
+  assert.notEqual(updated.ruleScope, snapshot.ruleScope);
 });

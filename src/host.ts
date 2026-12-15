@@ -207,7 +207,11 @@ export default class Feeds extends TypertRemoteService {
   async snapshot(request?: { revision?: string }) {
     const feeds = this.store.feeds(true);
     const prefs = this.store.prefs;
+    const ruleScope = prefs.rules
+      ? hash(prefs.model || this.current(), prefs.rules)
+      : "";
     const revision = hash(
+      ruleScope,
       feeds,
       prefs,
       this.flagRevision,
@@ -216,6 +220,7 @@ export default class Feeds extends TypertRemoteService {
     if (request?.revision === revision) return { unchanged: true as const };
     return {
       revision,
+      ruleScope,
       feeds,
       posts: this.store.entries(),
       prefs,
@@ -226,6 +231,9 @@ export default class Feeds extends TypertRemoteService {
   }
   async loginOpen() {
     return this.x.loginOpen();
+  }
+  private schedule<T>(kind: string, start: () => Promise<T>) {
+    return Object.hasOwn(browserTypes, kind) ? this.x.enqueue(start) : start();
   }
   async loadFeed(
     url: string,
@@ -264,7 +272,7 @@ export default class Feeds extends TypertRemoteService {
       return { waiting: true };
     let data;
     if (kind === "rss") ({ url, data } = await findFeed(url));
-    else data = await this.loadFeed(url, kind);
+    else data = await this.schedule(kind, () => this.loadFeed(url, kind));
     const added = existing();
     if (added) return { existing: added };
     this.previews.delete(url);
@@ -315,7 +323,7 @@ export default class Feeds extends TypertRemoteService {
     if (auto && !prefs.background) return { updated: 0, added: 0, errors };
     let updated = 0,
       added = 0;
-    const locked = this.x.loginOpen();
+
     const batch = this.store
       .feeds()
       .filter((f) =>
@@ -324,17 +332,12 @@ export default class Feeds extends TypertRemoteService {
           : request.ids?.includes(f.id),
       );
     await parallel(batch, async (f) => {
-      if (this.stopped || (auto && !this.store.prefs.background)) return;
-      let job = this.refreshing.get(f.id);
-      if (!job) {
-        if (auto && Object.hasOwn(browserTypes, f.kind) && locked) return;
-        job = this.refreshOne(f, auto).finally(() =>
-          this.refreshing.delete(f.id),
-        );
-        this.refreshing.set(f.id, job);
-      }
-      const result = await job;
-      if (!result) return;
+      if (this.stopped) return;
+      let result = await this.sharedRefresh(f, auto);
+      // A manual request can join an automatic job just as it is paused.
+      if (result === "paused" && !auto)
+        result = await this.sharedRefresh(f, false);
+      if (!result || result === "paused") return;
       if (result.error !== undefined) errors.push(result.error);
       else {
         updated++;
@@ -343,7 +346,26 @@ export default class Feeds extends TypertRemoteService {
     });
     return request.report ? { updated, added, errors } : errors;
   }
+  private sharedRefresh(f: Feed, auto: boolean) {
+    const running = this.refreshing.get(f.id);
+    if (running) return running;
+    const job = this.schedule(f.kind, () => this.refreshOne(f, auto)).finally(
+      () => this.refreshing.delete(f.id),
+    );
+    this.refreshing.set(f.id, job);
+    return job;
+  }
   async refreshOne(f: Feed, auto: boolean) {
+    if (this.stopped) return;
+    if (auto) {
+      const { background, backgroundX } = this.store.prefs;
+      if (
+        !background ||
+        (f.kind === "xBrowser" && !backgroundX) ||
+        (Object.hasOwn(browserTypes, f.kind) && this.x.loginOpen())
+      )
+        return "paused" as const;
+    }
     const db = this.store.db;
     if (
       !db
@@ -498,7 +520,8 @@ export default class Feeds extends TypertRemoteService {
   }
   async translatePost(request: TranslationRequest): Promise<string[]> {
     const { id, full } = request;
-    const { model, target, skip, cache } = this.store.prefs;
+    const { model, target, skip: skipSameLanguage, cache } = this.store.prefs;
+    const skip = skipSameLanguage && request.selection === undefined;
     const route = model || this.current();
     if (!route) throw Error("请先在 DSH 设置默认模型");
     const item = this.store.detail(id);
