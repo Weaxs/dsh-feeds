@@ -96,18 +96,10 @@ aside header b {
   font-size: 19px;
   letter-spacing: 1px;
 }
-.brand {
-  background: linear-gradient(145deg, #559aff, #2b54eb 80%);
-  color: white;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-}
 .brand svg {
-  width: 22px;
-  height: 22px;
+  display: block;
+  width: 24px;
+  height: 24px;
 }
 .push {
   margin-left: auto;
@@ -628,14 +620,9 @@ article header {
 .primary {
   padding: 8px 16px;
 }
-.empty .brand {
-  height: 50px;
-  width: 50px;
-  border-radius: 15px;
-}
 .empty .brand svg {
-  height: 32px;
-  width: 32px;
+  height: 48px;
+  width: 48px;
 }
 footer {
   padding: 10px 14px;

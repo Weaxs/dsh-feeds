@@ -4,7 +4,7 @@ export function FeedsIcon({ size = 22 }: { size?: number }) {
       <path
         fill="currentColor"
         stroke="none"
-        d="M3 21 6 9Q7 5 11 4L23 2Q22 7 17 8L10 9.3 9.4 12 19 10Q18 15 13 16L8 17Q7 20 3 21Z"
+        d="M2 12 Q5 3 13 3 H23 Q21 8 16 8 H11 Q6 8 2 12Z M2 19 Q5 10 13 10 H19 Q17 15 12 15 H11 Q6 15 2 19Z M8 17 H13 Q11 22 6 22H4Z"
       />
     </svg>
   );
