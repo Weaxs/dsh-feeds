@@ -1,0 +1,86 @@
+{
+  "name": "dsh-feeds",
+  "type": "module",
+  "devDependencies": {
+    "entities": "^9.0.0",
+    "esbuild": "^0.28.2",
+    "fast-xml-parser": "^5.12.1",
+    "htmlparser2": "^12.0.0",
+    "ipaddr.js": "^2.5.0",
+    "lucide-react": "^1.91.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "description": "Feeds · RSS, Atom and RSSHub reader with on-demand translation for DeepSeek Harness",
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "THIRD_PARTY.txt"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.js",
+    "pack": "npm run build && npm pack ./dist --ignore-scripts",
+    "check:pack": "node check-pack.mjs"
+  },
+  "engines": {
+    "dsh": "0.3.0-rc.2",
+    "node": ">=24"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "meta": {
+      "title": {
+        "zh": "订阅",
+        "en": "Feeds"
+      },
+      "description": {
+        "zh": "三栏阅读 RSS、Atom 和 RSSHub 订阅，按需翻译。",
+        "en": "Read RSS, Atom and RSSHub subscriptions with on-demand translation."
+      }
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-agent-default-model": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-home-paths": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-agent-default-model": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  },
+  "private": true
+}

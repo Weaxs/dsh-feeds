@@ -1,0 +1,109 @@
+import { lookup } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
+import ip from "ipaddr.js";
+import { webUrl } from "./common.js";
+export async function download(url, hub = "", hops = 0, profile = false) {
+  const u = new URL(url);
+  if (!webUrl(url) || hops > 5) throw Error("订阅地址或重定向无效");
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const results = await lookup(host, { all: true });
+  const local =
+    hub &&
+    new URL(hub).origin === u.origin &&
+    ["localhost", "127.0.0.1", "::1"].includes(host);
+  const addr = results
+    .filter((r) =>
+      local
+        ? ip.process(r.address).range() === "loopback"
+        : ip.process(r.address).range() === "unicast",
+    )
+    .sort((a, b) => a.family - b.family)[0];
+  if (!addr) throw Error("请使用公开地址，或先在设置中指定本机 RSSHub 实例");
+  const res = await new Promise((resolve, reject) => {
+    const client = u.protocol === "https:" ? https : http;
+    client
+      .get(
+        u,
+        {
+          agent: false,
+          signal: AbortSignal.timeout(18000),
+          family: addr.family,
+          lookup: (h, o, cb) => cb(null, addr.address, addr.family),
+          headers: {
+            "User-Agent": "DSH-Feeds/0.1 RSS Reader",
+            Accept:
+              "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+          },
+        },
+        resolve,
+      )
+      .on("error", reject);
+  });
+  if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+    res.destroy();
+    const next = new URL(res.headers.location, url);
+    if (
+      u.hostname === "rsshub.app" &&
+      u.pathname.startsWith("/twitter/") &&
+      next.hostname === "google.com" &&
+      next.pathname === "/404"
+    )
+      throw Error(
+        "rsshub.app 将 X 请求重定向到了 404 页面。请换用支持 X 的 RSSHub 实例。",
+      );
+    if (profile) {
+      if (next.protocol !== "https:" || next.username || next.password)
+        throw Error("请检查主页地址和平台");
+      if (
+        ["www.xiaohongshu.com", "xiaohongshu.com"].includes(next.hostname) &&
+        next.pathname.startsWith("/user/profile/")
+      )
+        return next.pathname.split("/")[3];
+      if (
+        ![
+          "xhslink.com",
+          "www.xhslink.com",
+          "www.xiaohongshu.com",
+          "xiaohongshu.com",
+        ].includes(next.hostname)
+      )
+        throw Error("请检查主页地址和平台");
+    }
+    return download(next.href, "", hops + 1, profile);
+  }
+  if (profile) {
+    res.destroy();
+    throw Error("请检查主页地址和平台");
+  }
+  if (res.statusCode !== 200) {
+    if (res.statusCode === 503 && u.pathname.includes("/twitter/user/")) {
+      let body = "";
+      for await (const chunk of res) {
+        body += chunk.toString();
+        if (body.length >= 16384) break;
+      }
+      if (body.includes("Twitter API is not configured"))
+        throw Error("该 RSSHub 实例未配置 X 接口，请换用支持 X 的实例。");
+      if (body.includes("x.com shows logged-out visitors no posts"))
+        throw Error(
+          "该实例未登录 X，无法读取这个账号的动态。请换用已配置 X 授权的实例。",
+        );
+    }
+    res.destroy();
+    throw Error("HTTP " + res.statusCode + " · 请检查订阅地址或实例状态");
+  }
+  const chunks = [];
+  let length = 0;
+  for await (let part of res) {
+    length += part.length;
+    if (length > 12 * 1024 * 1024) throw Error("订阅响应超过 12 MiB");
+    chunks.push(part);
+  }
+  const buf = Buffer.concat(chunks);
+  const charset =
+    /charset=["']?([\w-]+)/i.exec(res.headers["content-type"])?.[1] ||
+    /encoding=["']([\w-]+)/i.exec(buf.toString("ascii", 0, 100))?.[1] ||
+    "utf-8";
+  return new TextDecoder(charset).decode(buf);
+}
