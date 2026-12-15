@@ -11,7 +11,21 @@ declare global {
 import test from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
+
+async function servePhotoFixture(page: Page) {
+  await page.route("**/*", (r) =>
+    r.request().resourceType() === "image"
+      ? r.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="1600"><rect width="240" height="1600" fill="orange"/></svg>',
+        })
+      : r.fulfill({
+          contentType: "text/html",
+          body: '<div id="app" style="height:94vh"></div>',
+        }),
+  );
+}
 
 test(
   "reader pauses hidden work, translates only visible paragraphs, preserves selection and resets read delay",
@@ -152,17 +166,7 @@ test(
       page.setDefaultTimeout(4000);
       const errors: string[] = [];
       page.on("pageerror", (err) => errors.push(err.message));
-      await page.route("**/*", (r) =>
-        r.request().resourceType() === "image"
-          ? r.fulfill({
-              contentType: "image/svg+xml",
-              body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="1600"><rect width="240" height="1600" fill="orange"/></svg>',
-            })
-          : r.fulfill({
-              contentType: "text/html",
-              body: '<div id="app" style="height:94vh"></div>',
-            }),
-      );
+      await servePhotoFixture(page);
       await page.goto("http://localhost:9123/?demo&" + lang);
       await page.addScriptTag({ content: outputFiles[0].text });
       await page.locator(".photos button").first().waitFor();
@@ -327,12 +331,7 @@ test(
         viewport: { width: 1250, height: 680 },
       });
       page.setDefaultTimeout(3000);
-      await page.route("http://localhost:9123/**", (r) =>
-        r.fulfill({
-          contentType: "text/html",
-          body: '<div id="app" style="height:94vh"></div>',
-        }),
-      );
+      await servePhotoFixture(page);
       await page.goto("http://localhost:9123/" + search);
       const mount = async () => {
         await page.addScriptTag({ content: outputFiles[0].text });
