@@ -2,6 +2,7 @@
   "name": "dsh-feeds",
   "type": "module",
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@deepseek-ai/cordis": "4.2.0",
     "@deepseek-ai/dsh-agent-default-model": "0.3.0-rc.2",
     "@deepseek-ai/dsh-home-paths": "0.3.0-rc.2",
@@ -35,7 +36,8 @@
     "test": "node --test test/*.test.ts",
     "pack": "npm run build && npm pack ./dist --ignore-scripts",
     "check:pack": "node check-pack.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint ."
   },
   "engines": {
     "dsh": "0.3.0-rc.2",

@@ -121,11 +121,14 @@ Use Node.js 24 and npm. The plugin, tests, and build scripts use TypeScript in s
 
 ```sh
 npm ci
+npm run lint
 npm run typecheck
 FEEDS_TEST_CHROME=1 npm test
 npm run pack
 npm run check:pack
 ```
+
+Biome checks source files, tests and build scripts. Errors fail CI. The overrides in `biome.json` report selected rules as warnings in files with existing findings. `npm run pack` runs `npm run build` before packing.
 
 The installable `.tgz` appears in the project root. Without Chrome, `npm test` skips browser tests. DSH supplies React and its SDK. See [third-party notices](THIRD_PARTY.txt).
 

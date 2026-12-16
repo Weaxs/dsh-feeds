@@ -9,11 +9,40 @@ permissions:
   contents: read
 
 jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Biome
+            command: npm run lint
+          - name: Typecheck
+            command: npm run typecheck
+          - name: Tests (Chrome)
+            command: npm test
+    env:
+      FEEDS_TEST_CHROME: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: ${{ matrix.command }}
+      - run: git diff --exit-code
+
   verify:
+    name: Build and verify package
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      FEEDS_TEST_CHROME: '1'
       RELEASE_TAG: v0.0.0-ci.${{ github.run_id }}
     steps:
       - uses: actions/checkout@v6
@@ -24,7 +53,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run pack && npm run check:pack
+      - run: npm run build
+      - run: npm pack ./dist --ignore-scripts
+      - run: npm run check:pack
       - run: git diff --exit-code
