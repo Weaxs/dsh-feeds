@@ -11,7 +11,15 @@ import {
   kinds,
   examples,
   address,
+  hubRoute,
+  defaultPreferences,
 } from "./common.ts";
+const publicHubs = [
+  defaultPreferences.hub,
+  "https://rsshub.rssforever.com/",
+  "https://rsshub.rss.tips/",
+  "https://rsshub.umzzz.com/",
+];
 export function Form({
   feeds,
   unsubscribe,
@@ -51,6 +59,9 @@ export function Form({
   const queue = useRef(Promise.resolve()),
     version = useRef(0),
     failedSave = useRef(false);
+  const currentRoute = edit ? hubRoute(edit, prefs.hub) : "";
+  const currentHub =
+    edit && currentRoute ? edit.url.slice(0, -currentRoute.length) : prefs.hub;
   const [kind, K] = useState("auto"),
     [mode, setMode] = useState(edit?.mode || "inherit"),
     [existing, setExisting] = useState(""),
@@ -65,7 +76,7 @@ export function Form({
     [waiting, setWaiting] = useState(false),
     [busy, B] = useState(false),
     [error, E] = useState(""),
-    [opts, draft] = useState(prefs),
+    [opts, draft] = useState({ ...prefs, hub: currentHub }),
     [models, M] = useState<{
       current?: Model | null;
       options: (Model & { label: string })[];
@@ -266,6 +277,61 @@ export function Form({
     P(p);
     N(p.name);
   }
+  const switching = edit && currentRoute && opts.hub !== currentHub;
+  const hubField = (
+    <>
+      <label>
+        {en ? "Public RSSHub instances" : "RSSHub 公共实例"}
+        <select
+          disabled={busy}
+          value={publicHubs.includes(opts.hub) ? opts.hub : ""}
+          onChange={(e) => {
+            const hub = e.target.value;
+            if (hub) O({ ...opts, hub });
+            else draft({ ...opts, hub: "" });
+            P(undefined);
+            setExisting("");
+            E("");
+          }}
+        >
+          {publicHubs.map((h) => (
+            <option key={h} value={h}>
+              {new URL(h).host}
+              {h === defaultPreferences.hub
+                ? en
+                  ? " (default)"
+                  : "（默认）"
+                : ""}
+            </option>
+          ))}
+          <option value="">{en ? "Custom URL" : "自定义地址"}</option>
+        </select>
+      </label>
+      <label>
+        {settings ? t("RSSHub 实例地址") : t("RSSHub 实例地址（仅此订阅）")}
+        <input
+          type="url"
+          required
+          disabled={busy}
+          value={opts.hub}
+          onChange={(e) => {
+            draft({ ...opts, hub: e.target.value });
+            P(undefined);
+            setExisting("");
+            E("");
+          }}
+          onBlur={() => {
+            if (settings && opts.hub && opts.hub !== prefs.hub) O(opts);
+          }}
+        />
+      </label>
+      <p className="sm">
+        {en
+          ? "Route support varies. Only preview public routes on third-party instances."
+          : "各实例支持的路由不同。请只在第三方实例上预览公开路由。"}
+      </p>
+    </>
+  );
   async function save() {
     const selectedGroup = group ?? customGroup.trim();
     if (settings) {
@@ -273,7 +339,17 @@ export function Form({
       return;
     }
     if (edit) {
-      await api.updateFeed({ id: edit.id, name, group: selectedGroup, mode });
+      if (switching && !preview) {
+        P(await api.previewHub({ id: edit.id, hub: opts.hub }));
+        return;
+      }
+      await api.updateFeed({
+        id: edit.id,
+        name,
+        group: selectedGroup,
+        mode,
+        switchUrl: switching ? preview?.url : undefined,
+      });
       return finish(edit.id, t("已更新"));
     }
     if (!preview) {
@@ -646,18 +722,7 @@ export function Form({
               </div>
             )}
             <h3>{en ? "Sources and backup" : "订阅源与备份"}</h3>
-            <label>
-              {t("RSSHub 实例地址")}
-              <input
-                type="url"
-                required
-                value={opts.hub}
-                onChange={(e) => draft({ ...opts, hub: e.target.value })}
-                onBlur={() => {
-                  if (opts.hub !== prefs.hub) O(opts);
-                }}
-              />
-            </label>
+            {hubField}
             <p className="sm">
               {t(
                 "用于新订阅。Instagram、X、即刻和知乎路由的可用性取决于该实例。",
@@ -862,23 +927,9 @@ export function Form({
                       </select>
                     </label>
                   )}
-                  {source !== "rss" && !Object.hasOwn(browserTypes, source) && (
-                    <label>
-                      {t("RSSHub 实例地址（仅此订阅）")}
-                      <input
-                        type="url"
-                        required
-                        disabled={busy}
-                        value={opts.hub}
-                        onChange={(e) => {
-                          O({ ...opts, hub: e.target.value });
-                          P(undefined);
-                          setExisting("");
-                          E("");
-                        }}
-                      />
-                    </label>
-                  )}
+                  {source !== "rss" &&
+                    !Object.hasOwn(browserTypes, source) &&
+                    hubField}
                   {source !== "rss" && !Object.hasOwn(browserTypes, source) && (
                     <p className="sm">
                       {parsed.short
@@ -918,30 +969,37 @@ export function Form({
                     )}
                   </p>
                 )}
-                {preview && (
-                  <div className="preview">
-                    {en
-                      ? preview.count +
-                        (preview.count === 1 ? " item" : " items")
-                      : "共 " + preview.count + " 条内容"}
-                    {preview.titles.map((t, i) => (
-                      <div key={i}>{t}</div>
-                    ))}
-                  </div>
-                )}
               </>
             )}
             {edit && (
               <>
                 <p className="sm">{edit.url}</p>
                 {Object.hasOwn(browserTypes, edit.kind) && loginButton}
-                {["x", "instagram"].includes(edit.kind) && (
-                  <p className="sm">RSSHub</p>
+                {currentRoute && (
+                  <>
+                    {hubField}
+                    {switching && (
+                      <p className="sm">
+                        {en ? "Preview route" : "预览路由"} ·{" "}
+                        {preview?.url || currentRoute}
+                      </p>
+                    )}
+                  </>
                 )}
                 {edit.error && !refreshed && !error && (
                   <p className="error">{errorText(edit.error)}</p>
                 )}
               </>
+            )}
+            {preview && (
+              <div className="preview">
+                {en
+                  ? preview.count + (preview.count === 1 ? " item" : " items")
+                  : "共 " + preview.count + " 条内容"}
+                {preview.titles.map((t, i) => (
+                  <div key={i}>{t}</div>
+                ))}
+              </div>
             )}
             {(!adding || preview) && (
               <div className="flex">
@@ -1054,7 +1112,15 @@ export function Form({
                   ? preview
                     ? t("确认订阅")
                     : t("预览订阅")
-                  : t("保存")}
+                  : switching
+                    ? preview
+                      ? en
+                        ? "Confirm switch"
+                        : "确认切换实例"
+                      : en
+                        ? "Preview instance"
+                        : "预览实例"
+                    : t("保存")}
             </button>
           </div>
         )}

@@ -7,6 +7,7 @@ import type {
   ReaderApi,
 } from "./types.ts";
 import { useEffect, useState, useRef } from "react";
+import { weiboPhoto } from "./common.ts";
 import { links } from "./reading.ts";
 import { useCopy, messageOf } from "./i18n.ts";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -67,11 +68,50 @@ export function Linked({
     </>
   );
 }
+type PhotoProps = React.ComponentProps<"img"> & { api: ReaderApi; src: string };
+export function Photo({ api, src, ...props }: PhotoProps) {
+  if (!weiboPhoto(src)) return <img {...props} src={src} />;
+  return <WeiboPhoto key={src} api={api} src={src} {...props} />;
+}
+const pendingPhotos = new Map<string, Promise<string>>();
+function WeiboPhoto({ api, src, ...props }: PhotoProps) {
+  const ref = useRef<HTMLImageElement>(null);
+  const [data, setData] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting) || !active) return;
+        observer.disconnect();
+        let job = pendingPhotos.get(src);
+        if (!job) {
+          job = api
+            .weiboImage({ url: src })
+            .catch(() => "")
+            .finally(() => pendingPhotos.delete(src));
+          pendingPhotos.set(src, job);
+        }
+        job.then((value) => {
+          if (active) setData(value);
+        });
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(ref.current!);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [api, src]);
+  return <img {...props} ref={ref} src={data === "" ? "data:," : data} />;
+}
 export function Gallery({
+  api,
   images,
   index,
   set,
 }: {
+  api: ReaderApi;
   images: string[];
   index: number;
   set: (index: number | null) => void;
@@ -148,7 +188,8 @@ export function Gallery({
         {failed ? (
           <span>{en ? "Image unavailable" : "图片不可用"}</span>
         ) : (
-          <img
+          <Photo
+            api={api}
             src={images[index]}
             referrerPolicy="no-referrer"
             alt={(en ? "Photo " : "图片 ") + (index + 1)}

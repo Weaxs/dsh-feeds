@@ -64,3 +64,48 @@ test("Weibo keeps a local image only for valid image signatures", async () => {
   ])
     assert.equal(await weiboIcon(bad), undefined);
 });
+test("a linkless X card uses the loaded timeline's quote permalink and expanded URL", async () => {
+  const { timelineQuotes } = await import("../src/x.ts");
+  const quotes = new Map();
+  timelineQuotes(
+    JSON.stringify({
+      rest_id: "42",
+      legacy: {
+        quoted_status_id_str: "13",
+        quoted_status_permalink: {
+          expanded: "https://twitter.com/source/status/13",
+        },
+      },
+      quoted_status_result: {
+        result: {
+          legacy: {
+            full_text: "Article https://t.co/test",
+            entities: {
+              urls: [
+                {
+                  url: "https://t.co/test",
+                  expanded_url: "https://example.org/story",
+                  display_url: "example.org/st…",
+                },
+              ],
+            },
+          },
+        },
+      },
+    }),
+    quotes,
+  );
+  const item = xFeed(
+    "https://x.com/demo",
+    [{ path: "/demo/status/42", images: [], text: "Read this" }],
+    quotes,
+  ).items[0];
+  assert.deepEqual(item.body[1], {
+    quote: true,
+    text: "@source ↗\nArticle example.org/st…",
+    anchors: [
+      { label: "@source ↗", url: "https://x.com/source/status/13" },
+      { label: "example.org/st…", url: "https://example.org/story" },
+    ],
+  });
+});

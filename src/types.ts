@@ -5,6 +5,8 @@ export type Subscription = {
   group: string;
   icon?: string;
   mode?: string;
+  route?: string;
+  identityUrl?: string;
 };
 export type Feed = Subscription & {
   id: string;

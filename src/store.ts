@@ -14,6 +14,7 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS feeds(id TEXT PRIMARY KEY,url TEXT UNIQUE,name TEXT,category TEXT,kind TEXT,error TEXT DEFAULT '',updated INTEGER DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS hub_routes(feed TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE,target TEXT UNIQUE,route TEXT);
  CREATE TABLE IF NOT EXISTS archived(feed TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE);
  CREATE TABLE IF NOT EXISTS removals(feed TEXT PRIMARY KEY REFERENCES archived(feed) ON DELETE CASCADE, expires INTEGER, later TEXT);
  CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY,feed TEXT REFERENCES feeds(id) ON DELETE CASCADE,info TEXT,body TEXT,date INTEGER,seen INTEGER DEFAULT 0,star INTEGER DEFAULT 0);
@@ -117,13 +118,13 @@ export class Store {
   feeds(includeArchived = false) {
     return this.db
       .prepare(
-        'SELECT id,url,name,category AS "group",kind,error,updated,icon,mode,attempt,archived.feed IS NOT NULL AS archived FROM feeds LEFT JOIN meta ON meta.feed=feeds.id LEFT JOIN archived ON archived.feed=feeds.id WHERE ? OR archived.feed IS NULL ORDER BY feeds.rowid',
+        'SELECT id,coalesce(target,url) AS url,CASE WHEN target IS NOT NULL THEN url END AS identityUrl,route,name,category AS "group",kind,error,updated,icon,mode,attempt,archived.feed IS NOT NULL AS archived FROM feeds LEFT JOIN hub_routes ON hub_routes.feed=feeds.id LEFT JOIN meta ON meta.feed=feeds.id LEFT JOIN archived ON archived.feed=feeds.id WHERE ? OR archived.feed IS NULL ORDER BY feeds.rowid',
       )
       .all(Number(includeArchived)) as Feed[];
   }
   save(f: Subscription, entries: Item[], fresh = false) {
     if (fresh) this.expireRemovals();
-    const id = hash(f.url);
+    const id = hash(f.identityUrl || f.url);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const restoring =
@@ -141,7 +142,7 @@ export class Store {
           .prepare(
             "INSERT INTO feeds(id,url,name,category,kind) VALUES(?,?,?,?,?)",
           )
-          .run(id, f.url, f.name, f.group, f.kind);
+          .run(id, f.identityUrl || f.url, f.name, f.group, f.kind);
       if (
         !this.db
           .prepare(
@@ -150,6 +151,13 @@ export class Store {
           .get(id)
       )
         throw Error("订阅已移除");
+      if (f.route) {
+        this.db
+          .prepare(
+            "INSERT INTO hub_routes(feed,target,route) VALUES(?,?,?) ON CONFLICT(feed) DO UPDATE SET target=excluded.target,route=excluded.route",
+          )
+          .run(id, f.url, f.route);
+      }
       const now = Date.now(),
         initial =
           fresh ||

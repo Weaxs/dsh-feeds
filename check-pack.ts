@@ -1,3 +1,4 @@
+import { methods, noRequest } from "./src/common.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -32,4 +33,13 @@ assert.ok(
     ),
   ),
 );
+// DSH derives JSON wire names from the bundled method signatures.
+const bundledHost = read(pkg.main);
+for (const method of methods) {
+  const args = noRequest.has(method) ? "" : "request";
+  assert.ok(
+    bundledHost.includes("async " + method + "(" + args + ") {"),
+    "Unexpected remote signature: " + method,
+  );
+}
 console.log("Verified", file);

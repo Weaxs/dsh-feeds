@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import {
   browserTypes,
+  hubRoute,
   methods,
   targets,
   address,
@@ -33,7 +34,7 @@ import {
   exportOPML,
 } from "./feed.ts";
 import { translationParts } from "./reading.ts";
-import { download } from "./net.ts";
+import { download, downloadWeiboImage } from "./net.ts";
 import { XReader } from "./x.ts";
 import { Store } from "./store.ts";
 const validMode = (m = "inherit") =>
@@ -54,7 +55,14 @@ export default class Feeds extends TypertRemoteService {
   readonly x: XReader;
   readonly refreshing: Map<string, ReturnType<Feeds["refreshOne"]>>;
   readonly pending: Map<string, Promise<string>>;
-  readonly previews: Map<string, { data: ParsedFeed; kind: string }>;
+  readonly switches = new Map<
+    string,
+    { from: string; url: string; route: string; data: ParsedFeed }
+  >();
+  readonly previews: Map<
+    string,
+    { data: ParsedFeed; kind: string; route?: string; identityUrl?: string }
+  >;
   flagRevision: number;
   stopped = false;
   constructor(ctx: import("@deepseek-ai/cordis").Context) {
@@ -244,10 +252,16 @@ export default class Feeds extends TypertRemoteService {
   private schedule<T>(kind: string, start: () => Promise<T>) {
     return Object.hasOwn(browserTypes, kind) ? this.x.enqueue(start) : start();
   }
+  async weiboImage(request: { url: string }) {
+    const { url } = request;
+    return (await downloadWeiboImage(url)) || "";
+  }
   async loadFeed(
     url: string,
     kind: string,
     background = false,
+    identityUrl = url,
+    strictHub = false,
   ): Promise<ParsedFeed> {
     if (Object.hasOwn(browserTypes, kind))
       return this.x.read(url, kind, background);
@@ -256,15 +270,63 @@ export default class Feeds extends TypertRemoteService {
         await download(url, kind === "rss" ? "" : this.store.prefs.hub),
         url,
         kind,
+        identityUrl,
       );
     } catch (error) {
+      if (strictHub) throw error;
       const id =
         kind === "jike" &&
         url.match(/^https:\/\/rsshub\.app\/jike\/user\/([\w-]+)$/)?.[1];
       if (!id) throw error;
       const site = "https://m.okjike.com/users/" + id;
-      return parseJike(await download(site), url, id);
+      return parseJike(await download(site), identityUrl, id);
     }
+  }
+  async previewHub(request: { id: string; hub: string }) {
+    const { id, hub } = request;
+    const f = this.store.feeds().find((f) => f.id === id);
+    if (!f) throw Error("订阅已移除");
+    const route = hubRoute(f, this.store.prefs.hub);
+    if (
+      [...new URL(f.url).searchParams.keys()].some((k) =>
+        /^(?:key|code|access_key|access_token|token|password|auth|api_key)$/i.test(
+          k,
+        ),
+      )
+    )
+      throw Error("不能转发带凭据的路由");
+    const url = address("hub", route, hub);
+    if (
+      this.store
+        .feeds(true)
+        .some(
+          (other) =>
+            other.id !== id && (other.url === url || other.identityUrl === url),
+        )
+    )
+      throw Error("已经订阅过这个地址");
+    this.switches.delete(id);
+    const data = await this.loadFeed(
+      url,
+      f.kind,
+      false,
+      f.identityUrl || f.url,
+      true,
+    );
+    if (
+      !this.store
+        .feeds()
+        .some((current) => current.id === id && current.url === f.url)
+    )
+      throw Error("请重新预览");
+    if (this.switches.size >= 8)
+      this.switches.delete(this.switches.keys().next().value!);
+    this.switches.set(id, { from: f.url, url, route, data });
+    return {
+      url,
+      count: data.items.length,
+      titles: data.items.slice(0, 3).map((e) => e.title),
+    };
   }
   async preview(request: {
     kind?: string;
@@ -288,20 +350,42 @@ export default class Feeds extends TypertRemoteService {
       );
     }
     let url = address(kind, value, request.hub ?? this.store.prefs.hub);
-    const existing = () => this.store.feeds().find((f) => f.url === url)?.id;
+    const existing = () =>
+      this.store.feeds().find((f) => f.url === url || f.identityUrl === url)
+        ?.id;
     const known = existing();
     if (known) return { existing: known };
     if (Object.hasOwn(browserTypes, kind) && this.x.loginOpen())
       return { waiting: true };
+    const archived = this.store
+      .feeds(true)
+      .find((f) => f.archived && (f.url === url || f.identityUrl === url));
+    const identityUrl = archived?.identityUrl || undefined;
     let data;
     if (kind === "rss") ({ url, data } = await findFeed(url));
-    else data = await this.schedule(kind, () => this.loadFeed(url, kind));
+    else
+      data = await this.schedule(kind, () =>
+        this.loadFeed(url, kind, false, identityUrl),
+      );
     const added = existing();
     if (added) return { existing: added };
     this.previews.delete(url);
     if (this.previews.size >= 8)
       this.previews.delete(this.previews.keys().next().value!);
-    this.previews.set(url, { data, kind });
+    const base =
+      webUrl(request.hub ?? this.store.prefs.hub).replace(/\/+$/, "") + "/";
+    const route =
+      kind !== "rss" &&
+      !Object.hasOwn(browserTypes, kind) &&
+      url.startsWith(base)
+        ? url.slice(base.length)
+        : undefined;
+    this.previews.set(url, {
+      data,
+      kind,
+      route: archived?.route || route,
+      identityUrl,
+    });
     return {
       url,
       name: data.title,
@@ -317,6 +401,8 @@ export default class Feeds extends TypertRemoteService {
   }) {
     const { url, name, group } = request;
     const p = this.previews.get(url);
+    if (this.store.feeds().some((f) => f.url === url || f.identityUrl === url))
+      throw Error("已经订阅过这个地址");
     if (!p) throw Error("请重新预览");
     const id = this.store.save(
       {
@@ -324,6 +410,8 @@ export default class Feeds extends TypertRemoteService {
         name: name.trim() || p.data.title,
         group: group.trim() || "未分组",
         kind: p.kind,
+        route: p.route,
+        identityUrl: p.identityUrl,
         icon: p.data.icon,
         mode: validMode(request.mode),
       },
@@ -393,9 +481,9 @@ export default class Feeds extends TypertRemoteService {
     if (
       !db
         .prepare(
-          "SELECT 1 FROM feeds WHERE id=? AND id NOT IN (SELECT feed FROM archived)",
+          "SELECT 1 FROM feeds LEFT JOIN hub_routes ON hub_routes.feed=feeds.id WHERE id=? AND coalesce(target,url)=? AND id NOT IN (SELECT feed FROM archived)",
         )
-        .get(f.id)
+        .get(f.id, f.url)
     )
       return;
     const attempt = Date.now();
@@ -406,7 +494,12 @@ export default class Feeds extends TypertRemoteService {
         )
         .run(f.id, attempt, Number(auto), f.attempt);
       if (!claimed.changes) return;
-      const data = await this.loadFeed(f.url, f.kind, auto);
+      const data = await this.loadFeed(
+        f.url,
+        f.kind,
+        auto,
+        f.identityUrl || f.url,
+      );
       if (this.stopped) return;
       if (f.kind === "rss")
         data.icon = auto && f.icon ? f.icon : await siteIcon(data);
@@ -434,10 +527,22 @@ export default class Feeds extends TypertRemoteService {
   async importFeeds(request: { xml: string }) {
     const { xml } = request;
     const feeds = readOPML(xml, this.store.prefs.hub),
-      existing = new Set(this.store.feeds().map((f) => f.url));
+      saved = this.store.feeds(true),
+      existing = new Set(
+        saved.filter((f) => !f.archived).flatMap((f) => [f.url, f.identityUrl]),
+      );
     let added = 0;
     for (let f of feeds)
       if (!existing.has(f.url)) {
+        const archived = saved.find(
+          (a) => a.archived && (a.url === f.url || a.identityUrl === f.url),
+        );
+        if (archived?.identityUrl) {
+          f.identityUrl = archived.identityUrl;
+          f.route = archived.route;
+          existing.add(archived.url);
+          existing.add(archived.identityUrl);
+        }
         this.store.save(
           {
             ...f,
@@ -474,9 +579,42 @@ export default class Feeds extends TypertRemoteService {
     name: string;
     group: string;
     mode?: string;
+    switchUrl?: string;
   }) {
     const { id, name, group } = request;
     if (!name.trim()) throw Error("订阅名称不能为空");
+    if (request.switchUrl) {
+      const preview = this.switches.get(id);
+      const feeds = this.store.feeds(true);
+      const f = feeds.find((f) => f.id === id && !f.archived);
+      if (
+        !f ||
+        !preview ||
+        preview.from !== f.url ||
+        preview.url !== request.switchUrl
+      )
+        throw Error("请重新预览");
+      if (
+        feeds.some(
+          (other) =>
+            other.id !== id &&
+            (other.url === preview.url || other.identityUrl === preview.url),
+        )
+      )
+        throw Error("已经订阅过这个地址");
+      this.store.save(
+        {
+          ...f,
+          identityUrl: f.identityUrl || f.url,
+          url: preview.url,
+          route: preview.route,
+          icon: preview.data.icon,
+        },
+        preview.data.items,
+      );
+      this.store.db.prepare("UPDATE meta SET attempt=0 WHERE feed=?").run(id);
+      this.switches.delete(id);
+    }
     this.store.db
       .prepare("UPDATE feeds SET name=?,category=? WHERE id=?")
       .run(name.trim(), group.trim() || "未分组", id);
@@ -493,6 +631,7 @@ export default class Feeds extends TypertRemoteService {
     return true;
   }
   async removeFeed(request: { id: string; later?: string[]; undo?: boolean }) {
+    this.switches.delete(request.id);
     if (request.undo) {
       const deadline = this.store.stageRemoval(request.id, request.later ?? []);
       setTimeout(() => {
@@ -752,7 +891,8 @@ export default class Feeds extends TypertRemoteService {
     } catch {}
     return values;
   }
-  async classify({ ids }: { ids: string[] }) {
+  async classify(request: { ids: string[] }) {
+    const { ids } = request;
     const { rules, model } = this.store.prefs;
     if (!rules) return {};
     const route = model || this.current();

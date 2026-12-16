@@ -1,5 +1,5 @@
 import { detect as detectLanguage } from "tinyld/light";
-import type { Preferences } from "./types.ts";
+import type { Preferences, Feed } from "./types.ts";
 export const defaultPreferences: Preferences = {
   target: "zh-CN",
   auto: true,
@@ -230,7 +230,14 @@ export function needs(text: string, lang: string) {
     return false;
   return true;
 }
+export function weiboPhoto(url: string) {
+  return (
+    /^https:\/\/[a-z0-9.-]+\.sinaimg\.cn\//i.test(url) && webUrl(url) === url
+  );
+}
 export const methods = [
+  "weiboImage",
+  "previewHub",
   "snapshot",
   "classify",
   "loginX",
@@ -256,3 +263,13 @@ export const noRequest = new Set<(typeof methods)[number]>([
   "loginOpen",
   "exportFeeds",
 ]);
+
+export function hubRoute(feed: Feed, base: string) {
+  if (feed.kind === "rss" || Object.hasOwn(browserTypes, feed.kind)) return "";
+  if (feed.route) return feed.route;
+  const u = new URL(feed.url);
+  const root = base.replace(/\/+$/, "") + "/";
+  return feed.url.startsWith(root)
+    ? feed.url.slice(root.length)
+    : u.pathname.slice(1) + u.search;
+}

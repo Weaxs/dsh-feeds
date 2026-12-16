@@ -208,3 +208,19 @@ test("Jike fallback keeps only this profile's posts and safe images", async () =
   ]);
   assert.throws(() => parseJike(html, url, "other"));
 });
+test("TUN addresses are accepted only as DNS results, never literal URLs", async () => {
+  const { publicDestination } = await import("../src/net.ts");
+  for (const ip of ["198.18.0.63", "198.19.255.255"]) {
+    assert.ok(publicDestination("example.org", ip));
+    await assert.rejects(download("http://" + ip), /公开地址/);
+  }
+  for (const ip of [
+    "127.0.0.1",
+    "192.168.0.2",
+    "::1",
+    "::ffff:127.0.0.1",
+    "169.254.1.1",
+    "198.51.100.1",
+  ])
+    assert.ok(!publicDestination("example.org", ip));
+});

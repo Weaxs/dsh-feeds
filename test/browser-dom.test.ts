@@ -129,3 +129,26 @@ test(
     assert.equal(feed.items[1].date, Date.parse("2026-01-01"));
   },
 );
+test(
+  "X keeps the outer post and the quoted status and article",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.setContent(`<base href="https://x.com/"><article><a href="/demo/status/42"><time></time></a>
+<div data-testid="tweetText">recommended reading.</div>
+<div role="link"><a href="/source/status/13"><time></time></a>
+<div data-testid="tweetText">Read <a href="https://example.org/article">example.org/a…</a></div></div></article>`);
+    const post = xFeed("https://x.com/demo", await page.evaluate(extractPosts))
+      .items[0];
+    assert.equal(post.href, "https://x.com/demo/status/42");
+    assert.deepEqual(
+      post.body[1].anchors.map((a: { url: string }) => a.url),
+      ["https://x.com/source/status/13", "https://example.org/article"],
+    );
+  },
+);

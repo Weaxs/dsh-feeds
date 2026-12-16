@@ -2,7 +2,7 @@ import { lookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import ip from "ipaddr.js";
-import { webUrl } from "./common.ts";
+import { webUrl, weiboPhoto } from "./common.ts";
 export async function download(
   url: string,
   hub = "",
@@ -11,40 +11,7 @@ export async function download(
 ): Promise<string> {
   const u = new URL(url);
   if (!webUrl(url) || hops > 5) throw Error("订阅地址或重定向无效");
-  const host = u.hostname.replace(/^\[|\]$/g, "");
-  const results = await lookup(host, { all: true });
-  const local =
-    hub &&
-    new URL(hub).origin === u.origin &&
-    ["localhost", "127.0.0.1", "::1"].includes(host);
-  const addr = results
-    .filter((r) =>
-      local
-        ? ip.process(r.address).range() === "loopback"
-        : ip.process(r.address).range() === "unicast",
-    )
-    .sort((a, b) => a.family - b.family)[0];
-  if (!addr) throw Error("请使用公开地址，或先在设置中指定本机 RSSHub 实例");
-  const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
-    const client = u.protocol === "https:" ? https : http;
-    client
-      .get(
-        u,
-        {
-          agent: false,
-          signal: AbortSignal.timeout(18000),
-          family: addr.family,
-          lookup: (_h, _o, cb) => cb(null, addr.address, addr.family),
-          headers: {
-            "User-Agent": "DSH-Feeds/0.1 RSS Reader",
-            Accept:
-              "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
-          },
-        },
-        resolve,
-      )
-      .on("error", reject);
-  });
+  const res = await openResponse(u, hub);
   if (
     res.statusCode &&
     res.statusCode >= 300 &&
@@ -121,6 +88,67 @@ export async function download(
     res.destroy();
     throw Error("HTTP " + res.statusCode + " · 请检查订阅地址或实例状态");
   }
+  const buf = await readBody(res);
+  const charset =
+    /charset=["']?([\w-]+)/i.exec(res.headers["content-type"] ?? "")?.[1] ||
+    /encoding=["']([\w-]+)/i.exec(buf.toString("ascii", 0, 100))?.[1] ||
+    "utf-8";
+  return new TextDecoder(charset).decode(buf);
+}
+
+// Some TUN resolvers map domain names into the benchmarking network.
+export function publicDestination(host: string, address: string) {
+  const ipAddress = ip.process(address);
+  return (
+    ipAddress.range() === "unicast" ||
+    (!ip.isValid(host) &&
+      ipAddress.kind() === "ipv4" &&
+      ipAddress.match(ip.parse("198.18.0.0"), 15))
+  );
+}
+async function openResponse(u: URL, hub: string, image = false) {
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const results = await lookup(host, { all: true });
+  const local =
+    hub &&
+    new URL(hub).origin === u.origin &&
+    ["localhost", "127.0.0.1", "::1"].includes(host);
+  const addr = results
+    .filter((r) =>
+      local
+        ? ip.process(r.address).range() === "loopback"
+        : publicDestination(host, r.address),
+    )
+    .sort((a, b) => a.family - b.family)[0];
+  if (!addr) throw Error("请使用公开地址");
+  return new Promise<http.IncomingMessage>((resolve, reject) => {
+    const client = u.protocol === "https:" ? https : http;
+    client
+      .get(
+        u,
+        {
+          agent: false,
+          signal: AbortSignal.timeout(18000),
+          family: addr.family,
+          lookup: (_h, _o, cb) => cb(null, addr.address, addr.family),
+          headers: image
+            ? {
+                Referer: "https://weibo.com/",
+                "User-Agent": "Mozilla/5.0",
+                Accept: "image/*",
+              }
+            : {
+                "User-Agent": "DSH-Feeds/0.1 RSS Reader",
+                Accept:
+                  "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+              },
+        },
+        resolve,
+      )
+      .on("error", reject);
+  });
+}
+async function readBody(res: http.IncomingMessage) {
   const chunks: Buffer[] = [];
   let length = 0;
   for await (let part of res) {
@@ -128,10 +156,28 @@ export async function download(
     if (length > 12 * 1024 * 1024) throw Error("订阅响应超过 12 MiB");
     chunks.push(part);
   }
-  const buf = Buffer.concat(chunks);
-  const charset =
-    /charset=["']?([\w-]+)/i.exec(res.headers["content-type"] ?? "")?.[1] ||
-    /encoding=["']([\w-]+)/i.exec(buf.toString("ascii", 0, 100))?.[1] ||
-    "utf-8";
-  return new TextDecoder(charset).decode(buf);
+  return Buffer.concat(chunks);
+}
+export async function downloadWeiboImage(url: string) {
+  if (!weiboPhoto(url)) throw Error("订阅地址或重定向无效");
+  const res = await openResponse(new URL(url), "", true);
+  if (res.statusCode !== 200) {
+    res.destroy();
+    throw Error("HTTP " + res.statusCode);
+  }
+  return imageData(await readBody(res));
+}
+export function imageData(bytes: Buffer) {
+  const mime =
+    bytes.subarray(0, 3).toString("hex") === "ffd8ff"
+      ? "jpeg"
+      : bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+        ? "png"
+        : bytes.subarray(0, 4).toString() === "RIFF" &&
+            bytes.subarray(8, 12).toString() === "WEBP"
+          ? "webp"
+          : /^GIF8[79]a$/.test(bytes.subarray(0, 6).toString())
+            ? "gif"
+            : null;
+  if (mime) return "data:image/" + mime + ";base64," + bytes.toString("base64");
 }
