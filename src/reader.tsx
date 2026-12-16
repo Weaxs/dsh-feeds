@@ -12,6 +12,7 @@ import type {
 import { FeedsIcon } from "./FeedsIcon.tsx";
 import {
   Gallery,
+  Photo,
   Linked,
   More,
   usePosition,
@@ -371,7 +372,8 @@ function Row({
             }
           }}
         >
-          <img
+          <Photo
+            api={api}
             loading="lazy"
             referrerPolicy="no-referrer"
             src={p.image}
@@ -383,6 +385,7 @@ function Row({
       {gallery && (
         <div onClick={(e) => e.stopPropagation()}>
           <Gallery
+            api={api}
             images={gallery.images}
             index={gallery.index}
             set={(index) =>
@@ -403,7 +406,8 @@ function Row({
           <p className={p.social ? "tweet" : ""}>{tr?.[1] || p.excerpt}</p>
         </div>
         {!photos && p.image && (
-          <img
+          <Photo
+            api={api}
             loading="lazy"
             referrerPolicy="no-referrer"
             src={p.image}
@@ -562,7 +566,8 @@ function Detail({
               images.length
             }
           >
-            <img
+            <Photo
+              api={api}
               alt=""
               loading="lazy"
               src={src}
@@ -703,7 +708,9 @@ function Detail({
           )}
         </div>
       )}
-      {zoom !== null && <Gallery images={images} index={zoom} set={setZoom} />}
+      {zoom !== null && (
+        <Gallery api={api} images={images} index={zoom} set={setZoom} />
+      )}
       <div className="copy">
         {data &&
           blocks.map((b, i) =>

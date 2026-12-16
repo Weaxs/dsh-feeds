@@ -34,6 +34,7 @@ jobs:
       - id: metadata
         run: node version.ts >> "$GITHUB_OUTPUT"
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run pack && npm run check:pack

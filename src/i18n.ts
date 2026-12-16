@@ -184,6 +184,7 @@ export const english: Record<string, string> = {
   无标题: "Untitled",
   未发现可导入的订阅: "No feeds found to import",
   已经订阅过这个地址: "Already subscribed to this feed",
+  不能转发带凭据的路由: "Cannot forward a route containing credentials",
   请重新预览: "Preview the feed again",
   订阅名称不能为空: "Enter a feed name",
   无效目标语言: "Invalid target language",
@@ -194,8 +195,7 @@ export const english: Record<string, string> = {
   "模型译文格式有误，请重试或切换模型":
     "Invalid translation format. Retry or switch models.",
   订阅地址或重定向无效: "Invalid feed URL or redirect",
-  "请使用公开地址，或先在设置中指定本机 RSSHub 实例":
-    "Use a public URL or configure a local RSSHub instance in Settings",
+  请使用公开地址: "Use a public URL",
   请检查订阅地址或实例状态: "Check the feed URL or instance status",
   "订阅响应超过 12 MiB": "Feed response exceeds 12 MiB",
 };

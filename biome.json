@@ -1,0 +1,65 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["src/**", "test/**", "*.ts", "package.json", "tsconfig.json", "biome.json"] },
+  "overrides": [
+    {
+      "includes": ["src/{extras,forms,reader,widgets}.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": { "useButtonType": "warn" },
+          "correctness": { "useExhaustiveDependencies": "warn" }
+        }
+      }
+    },
+    {
+      "includes": ["src/{extras,forms,reader}.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noStaticElementInteractions": "warn",
+            "noAutofocus": "warn",
+            "useKeyWithClickEvents": "warn"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/{forms,reader}.tsx"],
+      "linter": { "rules": { "suspicious": { "noArrayIndexKey": "warn" } } }
+    },
+    {
+      "includes": ["src/forms.tsx"],
+      "linter": {
+        "rules": {
+          "correctness": { "noComponentHookFactories": "warn" },
+          "suspicious": { "noShadowRestrictedNames": "warn" }
+        }
+      }
+    },
+    {
+      "includes": ["src/reader.tsx"],
+      "linter": { "rules": { "a11y": { "useMediaCaption": "warn", "useSemanticElements": "warn" } } }
+    },
+    {
+      "includes": ["src/widgets.tsx"],
+      "linter": { "rules": { "a11y": { "useAltText": "warn" } } }
+    },
+    {
+      "includes": ["src/{flow,host,reading,social,x}.ts", "src/{extras,reader}.tsx"],
+      "linter": { "rules": { "suspicious": { "noImplicitAnyLet": "warn" } } }
+    },
+    {
+      "includes": ["src/host.ts", "src/widgets.tsx"],
+      "linter": { "rules": { "suspicious": { "useIterableCallbackReturn": "warn" } } }
+    },
+    {
+      "includes": ["src/common.ts"],
+      "linter": { "rules": { "suspicious": { "noControlCharactersInRegex": "warn" } } }
+    },
+    {
+      "includes": ["test/fixtures/reader.tsx"],
+      "linter": { "rules": { "suspicious": { "noAssignInExpressions": "warn" } } }
+    }
+  ]
+}

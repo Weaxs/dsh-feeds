@@ -146,7 +146,12 @@ function blocks(html: string | HtmlNode, base: string) {
   flush();
   return out;
 }
-export function parseFeed(xml: string, url: string, kind = "rss"): ParsedFeed {
+export function parseFeed(
+  xml: string,
+  url: string,
+  kind = "rss",
+  identityUrl = url,
+): ParsedFeed {
   const d = parse(xml),
     atom = d.feed,
     root = atom || d.rss?.channel || d["rdf:RDF"]?.channel;
@@ -213,7 +218,7 @@ export function parseFeed(xml: string, url: string, kind = "rss"): ParsedFeed {
         Date.parse(text(e.published || e.pubDate || e["dc:date"])) || 0;
       // Keep the original identity for legacy items without a GUID or link.
       const id = hash(
-        url,
+        identityUrl,
         text(e.guid || e.id) ||
           href || [
             name,

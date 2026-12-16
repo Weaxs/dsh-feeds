@@ -44,7 +44,13 @@ dsh web
 
 Install Google Chrome on the machine running DSH. Open the dedicated Chrome window from the feed dialog, sign in yourself, then quit that Chrome instance completely (⌘Q on macOS). Leave the dialog open. Feeds retries the preview when Chrome exits and reuses the session next time. Your everyday browser profile stays separate.
 
-Browser feeds only capture what the profile page shows. Sites can limit access, omit older posts, or change their layout. If a source pauses, open its warning and retry manually. To use [RSSHub](https://docs.rsshub.app/) instead, choose a supported route under **Advanced** before subscribing. The public instance can reject requests. Set your own instance in **Reading settings**. Feeds keeps your choice on refresh.
+Browser feeds only capture what the profile page shows. Sites can limit access, omit older posts, or change their layout. If a source pauses, open its warning and retry manually. To use [RSSHub](https://docs.rsshub.app/) instead, choose a supported route under **Advanced** before subscribing. For X quotes, **View original** opens the outer post. The quote links to the source post and its article when Chrome receives those links.
+
+### Switch RSSHub instances
+
+**Reading settings** sets the default instance for new subscriptions. Choose a [public instance](https://rsshub-docs-mirror.github.io/guide/instances) or enter your own URL. Different instances support different routes.
+
+For an existing RSSHub feed, open **Manage feed**, choose another instance and select **Preview instance**. This sends the route to the selected server. Only use public routes on third-party instances. Check the sample posts, then select **Confirm switch**. Feeds keeps saved posts and reading history. If the preview fails, the current instance stays in use. Feeds never rotates through public instances automatically.
 
 ## Catch up without losing your place
 
@@ -102,7 +108,8 @@ Right-click a feed or group to rename it or mark it read. **Unsubscribe** remove
 
 - The library lives in `DSH_HOME/storages/dsh-feeds/reader.sqlite`. The dedicated Chrome session lives in `x-chrome` beside it. Feeds doesn’t export cookies. Reading position, layout, and Read Later are local to the client.
 - Changing models keeps existing translations for the same text and target language. New translations use the selected model. Unused translations expire after seven days. Opening the post again can translate it again. Disabling the cache skips reads and writes while cleanup continues.
-- Feed requests accept public HTTP(S) URLs and an explicitly configured local RSSHub instance. The response limit is 12 MiB. Remote images and videos load directly from their hosts.
+- Feed requests accept public HTTP(S) URLs and an explicitly configured local RSSHub instance. The response limit is 12 MiB. Domains resolved by a local TUN proxy to `198.18.0.0/15` work without extra settings. Direct URLs using those IP addresses are blocked.
+- The DSH host fetches HTTPS images from `*.sinaimg.cn` with a Weibo Referer and no cookies. Other remote images and videos load directly from their hosts.
 - OPML exports contain feed URLs, which can include private parameters. Keep them private. Other readers may not recognize browser feeds. Import deduplicates by URL and keeps the innermost group.
 - DSH agents can search the library with `feeds_search` and read one or more posts with `feeds_read`.
 
@@ -114,11 +121,14 @@ Use Node.js 24 and npm. The plugin, tests, and build scripts use TypeScript in s
 
 ```sh
 npm ci
+npm run lint
 npm run typecheck
 FEEDS_TEST_CHROME=1 npm test
 npm run pack
 npm run check:pack
 ```
+
+Biome checks source files, tests and build scripts. Errors fail CI. The overrides in `biome.json` report selected rules as warnings in files with existing findings. `npm run pack` runs `npm run build` before packing.
 
 The installable `.tgz` appears in the project root. Without Chrome, `npm test` skips browser tests. DSH supplies React and its SDK. See [third-party notices](THIRD_PARTY.txt).
 

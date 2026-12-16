@@ -1,8 +1,9 @@
+import { imageData } from "./net.ts";
 import type { Block } from "./types.ts";
 import { existsSync, readlinkSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { hash } from "./feed.ts";
-import { address, browserTypes, browserIssues } from "./common.ts";
+import { address, browserTypes, browserIssues, webUrl } from "./common.ts";
 import { openLogin } from "./login.ts";
 import { readSocial } from "./social.ts";
 import { join } from "node:path";
@@ -32,13 +33,39 @@ export function extractPosts() {
       )
         text = text.replace(label, () => a.href);
     }
+    const quoted = article.querySelectorAll<HTMLElement>(
+      '[data-testid="tweetText"]',
+    )[1];
+    const card =
+      quoted?.closest('[role="link"]') ??
+      article.querySelector('[role="link"]:not(a):has(time)');
+    const source = [
+      ...(card ?? article).querySelectorAll<HTMLAnchorElement>(
+        'a[href*="/status/"]',
+      ),
+    ].find(
+      (a) =>
+        a.pathname !== link?.pathname &&
+        /^https:\/\/(?:x|twitter)\.com$/.test(a.origin) &&
+        /^\/\w+\/status\/\d+$/.test(a.pathname) &&
+        !content?.contains(a) &&
+        !quoted?.contains(a) &&
+        (card || a.querySelector("time")),
+    );
+    const anchors = [
+      ...(quoted?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []),
+    ]
+      .map((a) => ({ label: a.innerText.trim(), url: a.href }))
+      .filter((a) => a.label && /^https?:/.test(a.url));
     return {
       avatar: article.querySelector<HTMLImageElement>(
         'img[src^="https://pbs.twimg.com/profile_images/"]',
       )?.src,
-      quote: article.querySelectorAll<HTMLElement>(
-        '[data-testid="tweetText"]',
-      )[1]?.innerText,
+      quote: {
+        text: quoted?.innerText.trim(),
+        path: source?.pathname,
+        anchors,
+      },
       path: link?.pathname,
       date: link?.querySelector("time")?.dateTime,
       text,
@@ -51,16 +78,51 @@ export function extractPosts() {
   });
 }
 
+type Quote = { text?: string; path?: string; anchors?: Block["anchors"] };
+// X sometimes renders the entire quote as a clickable div without a permalink.
+// Read only quote metadata from the timeline the profile has already loaded.
+export function timelineQuotes(json: string, quotes: Map<string, Quote>) {
+  JSON.parse(json, (_, node) => {
+    const legacy = node?.legacy;
+    if (
+      !/^\d+$/.test(node?.rest_id) ||
+      !/^\d+$/.test(legacy?.quoted_status_id_str)
+    )
+      return node;
+    const result = node.quoted_status_result?.result;
+    const quoted = (result?.tweet ?? result)?.legacy;
+    const id = legacy.quoted_status_id_str;
+    const path = legacy.quoted_status_permalink?.expanded?.match?.(
+      /^https:\/\/(?:twitter|x)\.com(\/\w+\/status\/\d+)/,
+    )?.[1];
+    let text = typeof quoted?.full_text === "string" ? quoted.full_text : "";
+    const anchors = [];
+    for (const entity of quoted?.entities?.urls ?? []) {
+      const url = webUrl(entity?.expanded_url);
+      if (!url || !entity.url) continue;
+      const label = entity.display_url || url;
+      text = text.replace(entity.url, () => label);
+      anchors.push({ label, url });
+    }
+    quotes.set(node.rest_id, {
+      path: path?.endsWith("/" + id) ? path : "/i/status/" + id,
+      text,
+      anchors,
+    });
+    return node;
+  });
+}
 export function xFeed(
   url: string,
   posts: {
     path?: string;
     images: string[];
     text: string;
-    quote?: string;
+    quote?: Quote;
     avatar?: string;
     date?: string;
   }[],
+  quotes = new Map<string, Quote>(),
 ) {
   const handle = new URL(url).pathname.slice(1);
   const items = new Map();
@@ -73,8 +135,22 @@ export function xFeed(
     );
     const body: Block[] = images.map((image) => ({ image }));
     if (post.text) body.unshift({ text: post.text });
-    if (post.quote && post.quote !== post.text)
-      body.push({ text: post.quote, quote: true });
+    const metadata = quotes.get(match[2]);
+    const path = post.quote?.path ?? metadata?.path;
+    const quote = metadata?.text ? metadata : post.quote;
+    if (path || quote?.text) {
+      const label = path?.startsWith("/i/status/")
+        ? "X ↗"
+        : path
+          ? "@" + path.split("/")[1] + " ↗"
+          : "";
+      const anchors = path ? [{ label, url: "https://x.com" + path }] : [];
+      body.push({
+        text: [label, quote?.text].filter(Boolean).join("\n"),
+        quote: true,
+        anchors: [...anchors, ...(quote?.anchors ?? [])],
+      });
+    }
     if (!body.length) body.push({ text: href });
     items.set(href, {
       id: hash(url, href),
@@ -202,8 +278,19 @@ export class XReader {
           feed.icon = await weiboIcon(avatars.get(feed.icon));
         return feed;
       }
+      const quotes = new Map<string, Quote>();
       let status;
       page.on("response", (r) => {
+        if (
+          /^https:\/\/(?:api\.)?x\.com\/(?:i\/api\/)?graphql\/[^/]+\/UserTweets/.test(
+            r.url(),
+          ) &&
+          r.ok()
+        )
+          void r
+            .text()
+            .then((json) => timelineQuotes(json, quotes))
+            .catch(() => {});
         if (r.request().isNavigationRequest() && r.frame() === page.mainFrame())
           status = r.status();
       });
@@ -232,7 +319,7 @@ export class XReader {
         await page.mouse.wheel(0, 900);
         await page.waitForTimeout(650);
       }
-      return xFeed(url, posts);
+      return xFeed(url, posts, quotes);
     } finally {
       await ctx.close();
     }
@@ -243,14 +330,5 @@ export async function weiboIcon(response?: { body(): Promise<Buffer> }) {
   if (!response) return;
   const bytes = await response.body().catch((): null => null);
   if (!bytes || bytes.length > 256 * 1024) return;
-  const mime =
-    bytes.subarray(0, 3).toString("hex") === "ffd8ff"
-      ? "jpeg"
-      : bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
-        ? "png"
-        : bytes.subarray(0, 4).toString() === "RIFF" &&
-            bytes.subarray(8, 12).toString() === "WEBP"
-          ? "webp"
-          : null;
-  if (mime) return "data:image/" + mime + ";base64," + bytes.toString("base64");
+  return imageData(bytes);
 }

@@ -522,3 +522,111 @@ test("idle translations expire while recently reused ones survive, with no post 
   await host.translatePost({ ...request, id: "id2", selection: "Headline" });
   assert.equal(run.mock.callCount(), 3);
 });
+test("Weibo image loading rejects unrelated hosts before fetching", async () => {
+  for (const url of [
+    "https://wx1.sinaimg.cn.invalid/p.jpg",
+    "https://wx1.sinaimg.cn@localhost/a",
+    "http://wx1.sinaimg.cn/a",
+    "https://wx1.sinaimg.cn:8080/a",
+  ])
+    await assert.rejects(host.weiboImage({ url }), /无效/);
+});
+test("RSSHub switch requires preview and preserves post identity and flags", async (t) => {
+  const { parseFeed } = await import("../src/feed.ts");
+  const url = "https://rsshub.app/jike/user/abc",
+    next = "https://other.example/prefix/jike/user/abc";
+  const xml =
+    "<rss><channel><item><guid>stable</guid><title>Post</title></item></channel></rss>";
+  const items = parseFeed(xml, url).items;
+  const feed = host.store.save({ ...f, kind: "jike", url }, items, true);
+  host.store.db
+    .prepare("UPDATE posts SET seen=1,star=1 WHERE feed=?")
+    .run(feed);
+  const req = { id: feed, name: f.name, group: f.group, switchUrl: next };
+  await assert.rejects(host.updateFeed(req), /预览/);
+  const load = t.mock.method(
+    host,
+    "loadFeed",
+    (target: string, kind: string, _auto: boolean, identity: string) =>
+      parseFeed(xml, target, kind, identity),
+  );
+  const preview = await host.previewHub({
+    id: feed,
+    hub: "https://other.example/prefix",
+  });
+  assert.equal(preview.url, next);
+  assert.equal(host.store.feeds().find((v) => v.id === feed)?.url, url);
+  await host.updateFeed(req);
+  assert.equal(host.store.feeds().find((v) => v.id === feed)?.url, next);
+  await host.refresh({ ids: [feed] });
+  assert.equal(load.mock.calls.at(-1)?.arguments[0], next);
+  assert.deepEqual(
+    host.store.db
+      .prepare("SELECT id,star,seen FROM posts WHERE feed=?")
+      .all(feed)
+      .map((r) => ({ ...r })),
+    [{ id: items[0].id, star: 1, seen: 1 }],
+  );
+  assert.match(await host.exportFeeds(), /other.example\/prefix\/jike/);
+  assert.equal(await host.importFeeds({ xml: await host.exportFeeds() }), 0);
+});
+test("restoring an archived switched route from OPML keeps saved posts together", async (t) => {
+  const url = "https://rsshub.app/github/trending/daily/any";
+  const feed = host.store.save(
+    { ...f, kind: "hub", url },
+    [{ ...first, id: "saved" }],
+    true,
+  );
+  host.store.db.prepare("UPDATE posts SET star=1 WHERE feed=?").run(feed);
+  t.mock.method(host, "loadFeed", async () => ({
+    title: "Trending",
+    items: [],
+  }));
+  const preview = await host.previewHub({
+    id: feed,
+    hub: "https://other.example/",
+  });
+  await host.updateFeed({
+    id: feed,
+    name: f.name,
+    group: f.group,
+    switchUrl: preview.url,
+  });
+  const xml = await host.exportFeeds();
+  await host.removeFeed({ id: feed });
+  assert.equal(await host.importFeeds({ xml }), 1);
+  assert.equal(host.store.feeds().find((v) => v.url === preview.url)?.id, feed);
+});
+test("late refresh cannot roll back a switch and sensitive routes are not forwarded", async (t) => {
+  const url = "https://rsshub.app/jike/user/demo";
+  const feed = host.store.save({ ...f, url, kind: "jike" }, [], true);
+  const old = host.store.feeds().find((f) => f.id === feed)!;
+  const late = Promise.withResolvers<{
+    title: string;
+    items: (typeof first)[];
+  }>();
+  const load = t.mock.method(host, "loadFeed", async (target: string) =>
+    target === url ? late.promise : { title: "Next", items: [] },
+  );
+  const refresh = host.refreshOne(old, false);
+  const hub = "https://other.example/";
+  const preview = await host.previewHub({ id: feed, hub });
+  await host.updateFeed({
+    id: feed,
+    name: f.name,
+    group: f.group,
+    switchUrl: preview.url,
+  });
+  late.resolve({ title: "Old", items: [{ ...first, id: "stale" }] });
+  await refresh;
+  await host.refreshOne(old, false);
+  assert.equal(load.mock.callCount(), 2);
+  assert.ok(!host.store.entries().some((p) => p.id === "stale"));
+  const privateFeed = host.store.save(
+    { ...f, url: url + "?key=sample", kind: "hub" },
+    [],
+    true,
+  );
+  await assert.rejects(host.previewHub({ id: privateFeed, hub }), /凭据/);
+  assert.equal(load.mock.callCount(), 2);
+});
