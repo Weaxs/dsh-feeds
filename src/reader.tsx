@@ -834,7 +834,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     [visible, setVisible] = useState(false),
     [override, setOverride] = useState<boolean | null>(null),
     [edit, setEdit] = useState<
-      Feed | { base: Feed } | "settings" | "add" | null
+      Feed | { base: Feed } | "settings" | "health" | "add" | null
     >(null),
     [query, setQuery] = useState<string | null>(null),
     [un, setUnreadOnly] = useState(false),
@@ -867,6 +867,8 @@ export function Reader({ api }: { api: ReaderApi }) {
         Number(pins.includes(b.id)) - Number(pins.includes(a.id)) ||
         rank(a) - rank(b),
     );
+  const inSettings = edit === "settings" || edit === "health";
+  const failures = feeds.filter((f) => f.error).length;
   const positions = useRef(
       new Map<string, { id: string; limit: number; top: number }>(),
     ),
@@ -1268,13 +1270,13 @@ export function Reader({ api }: { api: ReaderApi }) {
       feed.current?.querySelector(".sel")?.scrollIntoView({ block: "nearest" }),
     );
   }
-  async function refresh() {
+  async function refresh(targets = feeds.filter(match)) {
     if (activeRefresh.current) return;
     activeRefresh.current = true;
     setBusy(true);
     try {
       const result = await api.refresh({
-        ids: feeds.filter(match).map((f) => f.id),
+        ids: targets.map((f) => f.id),
         report: true,
       });
       const { updated, added, errors } = Array.isArray(result)
@@ -1601,7 +1603,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     <main
       ref={main}
       className={[
-        edit === "settings" ? "inSettings" : "",
+        inSettings ? "inSettings" : "",
         layout === "compact" ? "compact" : "",
         !left ? "hideL" : "",
         !right ? "hideR" : "",
@@ -1617,12 +1619,17 @@ export function Reader({ api }: { api: ReaderApi }) {
             <FeedsIcon />
           </div>
           <b>{t("订阅")}</b>
-          <Icon
-            i={Plus}
-            label={t("添加订阅")}
-            c="push"
-            click={() => setEdit("add")}
-          />
+          <button
+            className="icon push"
+            title={en ? "Refresh all feeds" : "刷新全部订阅"}
+            aria-label={en ? "Refresh all feeds" : "刷新全部订阅"}
+            disabled={busy || !feeds.length}
+            aria-busy={busy}
+            onClick={() => refresh(feeds)}
+          >
+            <RefreshCw />
+          </button>
+          <Icon i={Plus} label={t("添加订阅")} click={() => setEdit("add")} />
         </header>
         <div className="scroll" id="nav">
           {nav("today", en ? "Today" : "今天", <CalendarDays />)}
@@ -1661,7 +1668,7 @@ export function Reader({ api }: { api: ReaderApi }) {
                   .filter((f) => f.group === g)
                   .map((f) => (
                     <div
-                      className={"flex feedLine " + (f.error ? "bad" : "")}
+                      className="flex feedLine"
                       key={f.id}
                       onContextMenu={(e) => openMenu(e, f.id, f.name)}
                       draggable
@@ -1698,12 +1705,10 @@ export function Reader({ api }: { api: ReaderApi }) {
                         click={() => toggle(pin, pins, f.id)}
                       />
                       <Icon
-                        i={f.error ? TriangleAlert : Ellipsis}
+                        i={Ellipsis}
                         c="more"
-                        label={errorText(f.error) || t("管理 ") + f.name}
-                        click={(e) =>
-                          f.error ? setEdit(f) : openMenu(e, f.id, f.name)
-                        }
+                        label={t("管理 ") + f.name}
+                        click={(e) => openMenu(e, f.id, f.name)}
                       />
                     </div>
                   ))}
@@ -1711,8 +1716,19 @@ export function Reader({ api }: { api: ReaderApi }) {
           ))}
         </div>
         <footer>
-          {feeds.length}
-          {en ? (feeds.length === 1 ? " feed" : " feeds") : " 个订阅源"}
+          {failures ? (
+            <button className="healthLink" onClick={() => setEdit("health")}>
+              {en
+                ? failures +
+                  (failures === 1
+                    ? " feed failed to update"
+                    : " feeds failed to update")
+                : failures + " 个订阅更新失败"}
+            </button>
+          ) : (
+            feeds.length +
+            (en ? (feeds.length === 1 ? " feed" : " feeds") : " 个订阅源")
+          )}
           <Icon
             i={Settings}
             label={t("阅读设置")}
@@ -2270,7 +2286,7 @@ export function Reader({ api }: { api: ReaderApi }) {
             setFont={setFont}
             compact={compact}
             setCompact={setCompact}
-            reload={() => reload(edit === "settings")}
+            reload={() => reload(inSettings)}
             api={api}
             prefs={prefs}
             groups={[
@@ -2279,7 +2295,7 @@ export function Reader({ api }: { api: ReaderApi }) {
             edit={edit}
             close={() => setEdit(null)}
             finish={async (id, t) => {
-              await reload(edit === "settings");
+              await reload(inSettings);
               setEdit(null);
               if (id) go(primary(id));
               toast(t);

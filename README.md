@@ -44,7 +44,7 @@ dsh web
 
 Install Google Chrome on the machine running DSH. Open the dedicated Chrome window from the feed dialog, sign in yourself, then quit that Chrome instance completely (⌘Q on macOS). Leave the dialog open. Feeds retries the preview when Chrome exits and reuses the session next time. Your everyday browser profile stays separate.
 
-Browser feeds only capture what the profile page shows. Sites can limit access, omit older posts, or change their layout. If a source pauses, open its warning and retry manually. To use [RSSHub](https://docs.rsshub.app/) instead, choose a supported route under **Advanced** before subscribing. For X quotes, **View original** opens the outer post. The quote links to the source post and its article when Chrome receives those links.
+Browser feeds only capture what the profile page shows. Sites can limit access, omit older posts, or change their layout. If a source pauses, click the failure count at the bottom of the sidebar to retry it in **Subscription health**. To use [RSSHub](https://docs.rsshub.app/) instead, choose a supported route under **Advanced** before subscribing. For X quotes, **View original** opens the outer post. The quote links to the source post and its article when Chrome receives those links.
 
 ### Switch RSSHub instances
 
@@ -77,6 +77,7 @@ Feeds remembers your last source, selected post and reading position on this dev
 - Pick a list style from **⋯** while viewing a feed. Its choice also applies in mixed lists. Instagram and Xiaohongshu use **Photo list** by default. Click a cover to browse the images included in the post.
 - Choose **Read full article** to fetch a public page in the reader. Feeds extracts text, links and media locally and caches the result. If a page requires sign-in or hides its text, the original link is still available.
 - Right-click a feed to mute it for seven days or indefinitely. Muted feeds keep refreshing and stay available directly, in Starred and in Read Later. Their posts stop appearing in combined lists and unread counts.
+- Use **Refresh all feeds** beside the sidebar title to check every active subscription. Press **R** to refresh only the current scope.
 - **Subscription health** in Reading settings lists sign-in problems, failed requests and feeds with no successful refresh for seven days.
 - In **Read later**, a read post leaves the queue after the end stays visible for three seconds. It stays open until you move on. Stars are preserved.
 

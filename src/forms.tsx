@@ -41,7 +41,7 @@ export function Form({
   reload: () => Promise<void>;
   close: () => void;
   prefs: Preferences;
-  edit: Feed | "settings" | "add";
+  edit: Feed | "settings" | "health" | "add";
   groups: string[];
   finish: (id: string | null, message: string) => Promise<void>;
   font: number;
@@ -51,8 +51,15 @@ export function Form({
 }) {
   const edit = typeof dialog === "object" ? dialog : undefined;
   const { t, en, errorText } = useCopy();
-  const settings = dialog === "settings",
+  const settings = dialog === "settings" || dialog === "health",
     adding = dialog === "add";
+  const healthTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (dialog === "health") {
+      healthTitle.current?.focus({ preventScroll: true });
+      healthTitle.current?.scrollIntoView({ block: "start" });
+    }
+  }, [dialog]);
   const issues = feeds.filter((f) => health(f));
   const [saving, setSaving] = useState(false),
     [saveError, setSaveError] = useState("");
@@ -613,7 +620,9 @@ export function Form({
                 )}
               </p>
             </details>
-            <h3>{en ? "Subscription health" : "订阅健康"}</h3>
+            <h3 ref={healthTitle} tabIndex={-1}>
+              {en ? "Subscription health" : "订阅健康"}
+            </h3>
             {!issues.length && (
               <p className="sm">{en ? "No issues detected" : "暂未发现异常"}</p>
             )}
