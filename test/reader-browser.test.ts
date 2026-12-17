@@ -170,6 +170,11 @@ test(
       await page.goto("http://localhost:9123/?demo&" + lang);
       await page.addScriptTag({ content: outputFiles[0].text });
       await page.locator(".photos button").first().waitFor();
+      assert.ok(
+        await page
+          .locator("aside header b")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      );
       const grip = await page.locator("#g1").boundingBox();
       assert.ok(grip);
       await page.mouse.move(grip.x, grip.y + grip.height - 24);
@@ -191,7 +196,13 @@ test(
         await page.keyboard.press("Enter");
         await page.locator(selector).first().getByText(name).waitFor();
       }
-      await page.locator("aside footer button").click();
+      await page.locator("aside footer .healthLink").press("Enter");
+      const heading = page.getByRole("heading", {
+        name: lang === "zh" ? "订阅健康" : "Subscription health",
+      });
+      await heading.waitFor();
+      const box = await heading.boundingBox();
+      assert.ok(box && box.y > 64 && box.y < 600);
       await page.setViewportSize({ width: 390, height: 680 });
       await page
         .locator(".settingsPage")
@@ -199,7 +210,7 @@ test(
       assert.ok((await page.locator(".settingsTop").boundingBox())!.y < 30);
       await page.locator(".settingsTop .link").click();
       await page.setViewportSize({ width: 1250, height: 680 });
-      await page.locator("aside footer button").click();
+      await page.locator("aside footer .icon").click();
       await page
         .getByText(lang === "zh" ? "需重新登录" : "Sign-in required")
         .waitFor();
@@ -208,12 +219,22 @@ test(
         .getByText(lang === "zh" ? "可访问" : "Accessible", { exact: true })
         .waitFor();
       await page.keyboard.press("Escape");
+      await page
+        .locator("aside footer .healthLink")
+        .waitFor({ state: "detached" });
+      await page.locator(".feedLine").first().click();
+      await page
+        .getByRole("button", {
+          name: lang === "zh" ? "刷新全部订阅" : "Refresh all feeds",
+        })
+        .press("Enter");
+      await page.waitForFunction(() => window.calls.length >= 3);
       await page.locator(".feedLine").last().click({ button: "right" });
       await page.locator(".feedMenu .error").click();
       await page.locator(".feedLine").nth(1).waitFor({ state: "detached" });
       await page.locator("#msg button").click();
       await page.locator(".feedLine").nth(1).waitFor();
-      await page.locator("aside header button").click();
+      await page.locator("aside header button:has(.lucide-plus)").click();
       await page
         .locator(".box input")
         .first()
@@ -235,6 +256,7 @@ test(
       );
       assert.deepEqual(await page.evaluate(() => window.calls), [
         "xBrowser",
+        "abc,other",
         "abc,other",
         "xBrowser",
       ]);
@@ -341,7 +363,7 @@ test(
       const height = () =>
         page.locator("#feed .row").evaluate((el) => el.clientHeight);
       const normal = await height();
-      await page.locator("aside footer button").click();
+      await page.locator("aside footer .icon").click();
       await page.locator(".settingsPage input[type=checkbox]").first().check();
       await page.locator(".settingsTop .link").click();
       await page.locator("main.compact").waitFor();
@@ -388,7 +410,7 @@ test(
         );
         await page.locator(".meta .link").click();
         await page.getByText("Expanded article").first().waitFor();
-        await page.locator("aside footer button").click();
+        await page.locator("aside footer .icon").click();
         await page.locator(".settingsPage select").first().selectOption("21");
         await page.locator(".settingsPage select").nth(2).selectOption("ja");
         await page.keyboard.press("Escape");

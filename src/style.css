@@ -89,8 +89,8 @@ header b {
 }
 aside header {
   border: 0;
-  padding: 0 20px;
-  gap: 10px;
+  padding: 0 12px;
+  gap: 5px;
 }
 aside header b {
   font-size: 19px;
@@ -573,11 +573,9 @@ article header {
   display: none;
 }
 .feedLine:hover .more,
-.feedLine:focus-within .more,
-.feedLine.bad .more {
+.feedLine:focus-within .more {
   display: flex;
 }
-.bad .more,
 .error {
   color: light-dark(#bf4938, #ff9687);
   overflow-wrap: anywhere;
@@ -627,6 +625,22 @@ article header {
 }
 footer {
   padding: 10px 14px;
+}
+footer .healthLink {
+  color: inherit;
+  font: inherit;
+  padding: 0;
+}
+footer .healthLink:hover {
+  text-decoration: underline;
+}
+@media (prefers-reduced-motion: no-preference) {
+  aside header [aria-busy="true"] svg {
+    animation: refreshSpin 1s linear infinite;
+  }
+}
+@keyframes refreshSpin {
+  to { transform: rotate(360deg); }
 }
 footer .push {
   margin-left: auto;
@@ -1381,6 +1395,7 @@ header :is(button, input, select, a, [role="button"]),
   border-bottom: 1px solid var(--line);
 }
 .settingsPage h3 {
+  scroll-margin-top: 76px;
   font-size: 16px;
   margin: 8px 0 0;
   padding-top: 18px;
