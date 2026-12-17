@@ -40,7 +40,7 @@
     "lint": "biome lint ."
   },
   "engines": {
-    "dsh": "0.3.0-rc.2",
+    "dsh": "*",
     "node": ">=24"
   },
   "dsh": {

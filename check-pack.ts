@@ -14,6 +14,7 @@ const files = tar("-tzf", file).trim().split("\n");
 const read = (path: string) => tar("-xOzf", file, "package/" + path);
 const pkg = JSON.parse(read("package.json"));
 assert.equal(pkg.name, "dsh-feeds");
+assert.equal(pkg.engines.dsh, "*");
 assert.equal(pkg.version, version);
 assert.equal(pkg.private, undefined);
 assert.equal(pkg.scripts, undefined);

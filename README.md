@@ -10,7 +10,7 @@ Pick a writer on the left, skim their posts in the middle, and read on the right
 
 ## Try it
 
-Feeds targets **DSH 0.3.0-rc.2**. Download the plugin `.tgz` from [Releases](https://github.com/Weaxs/dsh-feeds/releases) or [build it locally](#build-from-source) if there’s no release yet.
+Feeds accepts all DSH versions, including prereleases. Features depend on the APIs available in your DSH version. Download the plugin `.tgz` from [Releases](https://github.com/Weaxs/dsh-feeds/releases) or [build it locally](#build-from-source) if there’s no release yet.
 
 1. In DSH Desktop, open **Plugins**, add a third-party plugin, and enter the absolute path to the `.tgz`. Enable it and keep the file in case DSH needs to reinstall it.
 2. Open **Feeds** in the sidebar and click **+**. Paste a blog URL, an RSS or Atom feed, or a social profile. Try `https://www.ruanyifeng.com/blog/atom.xml` for a first read.
