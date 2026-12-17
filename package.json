@@ -27,6 +27,8 @@
   "description": "Feeds · RSS, Atom and RSSHub reader with on-demand translation for DeepSeek Harness",
   "files": [
     "lib",
+    "locale",
+    "icon.svg",
     "cordis.patch.yml",
     "README.md",
     "THIRD_PARTY.txt"
@@ -40,22 +42,12 @@
     "lint": "biome lint ."
   },
   "engines": {
-    "dsh": "0.3.0-rc.2",
+    "dsh": "*",
     "node": ">=24"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
-    },
-    "meta": {
-      "title": {
-        "zh": "订阅",
-        "en": "Feeds"
-      },
-      "description": {
-        "zh": "三栏阅读 RSS、Atom 和 RSSHub 订阅，按需翻译。",
-        "en": "Read RSS, Atom and RSSHub subscriptions with on-demand translation."
-      }
     },
     "client": {
       "platform": "web",

@@ -29,8 +29,8 @@ if (repo)
     url: "git+https://github.com/" + repo + ".git",
   };
 rmSync("dist", { recursive: true, force: true });
-mkdirSync("dist");
-for (const file of ["README.md", "THIRD_PARTY.txt"])
+mkdirSync("dist/locale", { recursive: true });
+for (const file of ["README.md", "THIRD_PARTY.txt", "icon.svg", "locale/en.json", "locale/zh.json"])
   copyFileSync(file, "dist/" + file);
 writeFileSync(
   "dist/package.json",
@@ -42,6 +42,8 @@ writeFileSync(
       exports: {
         ".": "./" + host,
         "./client": "./lib/client.js",
+        "./locale/*.json": "./locale/*.json",
+        "./icon": "./icon.svg",
         "./package.json": "./package.json",
       },
     },
