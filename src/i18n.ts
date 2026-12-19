@@ -24,7 +24,8 @@ export const english: Record<string, string> = {
   "RSS 和 RSSHub 每 30 分钟，浏览器来源每小时。":
     "RSS and RSSHub every 30 minutes, browser feeds hourly.",
   内容过滤和去重: "Filtering and duplicates",
-  合并相同链接或相同长标题: "Group matching links or long headlines",
+  "合并相同链接、正文或长标题":
+    "Group matching links, bodies or long headlines",
   智能过滤规则: "AI filtering rules",
   "例如：隐藏抽奖，突出显示关于 AI 的文章":
     "Hide giveaways and highlight AI stories",
@@ -95,7 +96,7 @@ export const english: Record<string, string> = {
   只看未读: "Unread only",
   当前列表全部已读: "Mark all as read",
   切换详情栏: "Toggle reader",
-  "搜索标题、来源或摘要": "Search titles, feeds or excerpts",
+  "搜索标题、来源或正文": "Search titles, feeds or text",
   加载更多: "Load more",
   当前列表暂无内容: "No items here",
   还没有订阅: "No subscriptions yet",
@@ -111,9 +112,6 @@ export const english: Record<string, string> = {
   "上一篇 K": "Previous (K)",
   "下一篇 J": "Next (J)",
   选择一篇文章: "Select an article",
-  从第一个订阅开始: "Add your first feed",
-  "添加 RSS、Atom 或 RSSHub 订阅，": "Subscribe via RSS, Atom or RSSHub,",
-  "也可以从其他阅读器导入 OPML。": "or import OPML from another reader.",
   设置与导入: "Settings & import",
   设置已保存: "Settings saved",
   已更新: "Feed updated",
@@ -144,8 +142,6 @@ export const english: Record<string, string> = {
   "导出 OPML": "Export OPML",
   订阅方式: "Feed type",
   "通过 RSSHub 获取 · ": "Via RSSHub · ",
-  "自动翻译会将可见外文发送给所选模型，可在阅读设置关闭。":
-    "Auto-translation sends visible foreign-language text to the selected model. You can turn it off in Reading settings.",
   名称: "Name",
   分组: "Group",
   未分组: "Ungrouped",

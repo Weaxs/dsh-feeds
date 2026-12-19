@@ -35,6 +35,7 @@ export type Item = {
   image?: string;
   video?: boolean;
   duration?: string;
+  minutes?: number;
   social?: boolean;
   folded?: boolean;
   bodyHash?: string;
@@ -56,6 +57,7 @@ export type Model = { provider: string; model: string };
 export type Preferences = {
   target: string;
   auto: boolean;
+  askTranslation?: boolean;
   list: boolean;
   body: boolean;
   background: boolean;
@@ -107,6 +109,10 @@ export type TranslateJob = {
 export type ReaderActions = {
   api: ReaderApi;
   p: Article;
-  ask: (p: Article, selection?: string) => void;
+  ask: (
+    p: Article,
+    selection?: string,
+    intent?: "summary" | "verify" | "explain",
+  ) => void;
   copy: (text: string) => void;
 };

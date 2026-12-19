@@ -212,6 +212,12 @@ export function Selection({
         <button disabled={sel.pending} onClick={translate}>
           {en ? "Translate" : "翻译"}
         </button>
+        <button onClick={() => ask(p, sel.text, "explain")}>
+          {en ? "Explain" : "解释"}
+        </button>
+        <button onClick={() => ask(p, sel.text, "verify")}>
+          {en ? "Fact-check" : "查证"}
+        </button>
         <button onClick={() => ask(p, sel.text)}>
           {en ? "Ask DeepSeek" : "问 DeepSeek"}
         </button>

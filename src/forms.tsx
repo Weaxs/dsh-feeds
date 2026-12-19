@@ -1,6 +1,7 @@
+import { AuthorSearch } from "./author-search.tsx";
 import { platform } from "./extras.tsx";
 import type { Model, Preferences, ReaderApi, Feed } from "./types.ts";
-import { detect, health } from "./flow.ts";
+import { automatic, detect, health } from "./flow.ts";
 import { useCopy, messageOf } from "./i18n.ts";
 import { useState, useEffect, useRef } from "react";
 import { ArrowLeft, X, RefreshCw, Download, Upload } from "lucide-react";
@@ -20,6 +21,12 @@ const publicHubs = [
   "https://rsshub.rss.tips/",
   "https://rsshub.umzzz.com/",
 ];
+export type Appearance = {
+  serif: boolean;
+  spacing: number;
+  quiet: boolean;
+  fold: boolean;
+};
 export function Form({
   feeds,
   unsubscribe,
@@ -30,6 +37,8 @@ export function Form({
   edit: dialog,
   groups,
   finish,
+  appearance,
+  setAppearance,
   font,
   setFont,
   compact,
@@ -43,7 +52,13 @@ export function Form({
   prefs: Preferences;
   edit: Feed | "settings" | "health" | "add";
   groups: string[];
-  finish: (id: string | null, message: string) => Promise<void>;
+  appearance: Appearance;
+  setAppearance: (v: Appearance) => void;
+  finish: (
+    id: string | null,
+    message: string,
+    author?: import("./types.ts").AuthorGroup,
+  ) => Promise<void>;
   font: number;
   setFont: (size: number) => void;
   compact: boolean;
@@ -69,6 +84,7 @@ export function Form({
   const currentRoute = edit ? hubRoute(edit, prefs.hub) : "";
   const currentHub =
     edit && currentRoute ? edit.url.slice(0, -currentRoute.length) : prefs.hub;
+  const [lookup, setLookup] = useState(false);
   const [kind, K] = useState("auto"),
     [mode, setMode] = useState(edit?.mode || "inherit"),
     [existing, setExisting] = useState(""),
@@ -79,7 +95,12 @@ export function Form({
     [group, G] = useState<string | null>(
       edit?.group === "未分组" ? "" : edit?.group || "",
     ),
-    [preview, P] = useState<{ url: string; count: number; titles: string[] }>(),
+    [preview, P] = useState<{
+      url: string;
+      count: number;
+      titles: string[];
+      sample?: string;
+    }>(),
     [waiting, setWaiting] = useState(false),
     [busy, B] = useState(false),
     [error, E] = useState(""),
@@ -124,14 +145,14 @@ export function Form({
     entry = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) {
+      if (e.key === "Escape" && !busy && !lookup) {
         if (settings) (e.composedPath()[0] as HTMLElement)?.blur?.();
         void back();
       }
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
-  }, [busy, saveError, close]);
+  }, [busy, saveError, close, lookup]);
   async function run(fn: () => Promise<unknown>) {
     B(true);
     E("");
@@ -172,6 +193,8 @@ export function Form({
   }
   const parsed = detect(value, kind === "x" ? xMode : kind);
   const source = parsed.kind;
+  const translateList = automatic(prefs, { mode }, "list");
+  const translateBody = automatic(prefs, { mode }, "body");
   const option = (k: keyof Preferences, label: string) => (
     <label className="option">
       <input
@@ -379,6 +402,23 @@ export function Form({
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
+  if (lookup)
+    return (
+      <AuthorSearch
+        api={api}
+        prefs={prefs}
+        close={() => setLookup(false)}
+        manual={(url) => {
+          setLookup(false);
+          V(url);
+          K("auto");
+          E("");
+        }}
+        finish={(group, errors) =>
+          finish(group.ids[0], [t("已订阅"), ...errors].join(" · "), group)
+        }
+      />
+    );
   return (
     <div
       className={settings ? "settingsPage" : "overlay"}
@@ -470,6 +510,61 @@ export function Form({
                 ? "Hide summaries and show up to two lines per post. Individual feed styles take priority."
                 : "隐藏文章摘要，标题和动态最多显示两行。单个订阅在「⋯」中选择的样式优先。"}
             </p>
+            <label>
+              {en ? "Typeface" : "正文字体"}
+              <select
+                value={appearance.serif ? "serif" : "system"}
+                onChange={(e) =>
+                  setAppearance({
+                    ...appearance,
+                    serif: e.target.value === "serif",
+                  })
+                }
+              >
+                <option value="system">{en ? "System" : "系统默认"}</option>
+                <option value="serif">{en ? "Serif" : "宋体"}</option>
+              </select>
+            </label>
+            <label>
+              {en ? "Line spacing" : "行距"}
+              <select
+                value={appearance.spacing}
+                onChange={(e) =>
+                  setAppearance({
+                    ...appearance,
+                    spacing: Number(e.target.value),
+                  })
+                }
+              >
+                {[1.6, 1.95, 2.2].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="option">
+              <input
+                type="checkbox"
+                checked={appearance.quiet}
+                onChange={(e) =>
+                  setAppearance({ ...appearance, quiet: e.target.checked })
+                }
+              />
+              {en ? "Hide unread counts" : "隐藏未读数字"}
+            </label>
+            <label className="option">
+              <input
+                type="checkbox"
+                checked={appearance.fold}
+                onChange={(e) =>
+                  setAppearance({ ...appearance, fold: e.target.checked })
+                }
+              />
+              {en
+                ? "Fold consecutive posts in Today"
+                : "在今天折叠同一作者的连续动态"}
+            </label>
             <h3>{en ? "Translation" : "翻译"}</h3>
             <label>
               {t("翻译模型")}{" "}
@@ -550,7 +645,9 @@ export function Form({
               <input
                 type="checkbox"
                 checked={opts.auto}
-                onChange={(e) => O({ ...opts, auto: e.target.checked })}
+                onChange={(e) =>
+                  O({ ...opts, auto: e.target.checked, askTranslation: false })
+                }
               />{" "}
               {t("自动翻译")}
             </label>
@@ -596,12 +693,12 @@ export function Form({
               option(
                 "backgroundX",
                 en
-                  ? "Refresh X in the background (Chrome may briefly appear)"
-                  : "后台刷新 X（专用 Chrome 可能短暂出现）",
+                  ? "Refresh X in the background (Chrome may appear briefly)"
+                  : "后台刷新 X（Chrome 可能短暂出现）",
               )}
             <details>
               <summary>{t("内容过滤和去重")}</summary>
-              {option("dedupe", t("合并相同链接或相同长标题"))}
+              {option("dedupe", t("合并相同链接、正文或长标题"))}
               <label>
                 {t("智能过滤规则")}
                 <textarea
@@ -852,6 +949,59 @@ export function Form({
                     ))}
                   </div>
                 )}
+                {!value && kind === "auto" && (
+                  <button
+                    className="link"
+                    type="button"
+                    disabled={busy || waiting}
+                    onClick={() => setLookup(true)}
+                  >
+                    {en ? "Find an author across platforms" : "跨平台搜索作者"}
+                  </button>
+                )}
+                {!feeds.length && !value && kind === "auto" && (
+                  <div className="chips">
+                    {[
+                      [
+                        en
+                          ? "Preview an example · Ruan Yifeng’s blog"
+                          : "试读示例 · 阮一峰的网络日志",
+                        "https://www.ruanyifeng.com/blog/atom.xml",
+                      ],
+                      [
+                        en
+                          ? "AI · Microsoft Research"
+                          : "人工智能 · Microsoft Research",
+                        "https://www.microsoft.com/en-us/research/feed/",
+                      ],
+                      [
+                        en ? "Design · A List Apart" : "设计 · A List Apart",
+                        "https://alistapart.com/main/feed/",
+                      ],
+                      [
+                        en ? "Photography · PetaPixel" : "摄影 · PetaPixel",
+                        "https://petapixel.com/feed/",
+                      ],
+                      [
+                        en ? "Business · Stratechery" : "商业 · Stratechery",
+                        "https://stratechery.com/feed/",
+                      ],
+                    ].map(([label, url]) => (
+                      <button
+                        key={url}
+                        type="button"
+                        className="link"
+                        disabled={busy || waiting}
+                        onClick={() => {
+                          V(url);
+                          run(() => previewFeed(url));
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {value.trim() && (
                   <div className="recognition" role="status">
                     <strong>
@@ -971,13 +1121,6 @@ export function Form({
                     {t("已订阅，查看已有订阅")}
                   </button>
                 )}
-                {prefs.auto && prefs.list !== false && (
-                  <p className="sm">
-                    {t(
-                      "自动翻译会将可见外文发送给所选模型，可在阅读设置关闭。",
-                    )}
-                  </p>
-                )}
               </>
             )}
             {edit && (
@@ -1008,6 +1151,7 @@ export function Form({
                 {preview.titles.map((t, i) => (
                   <div key={i}>{t}</div>
                 ))}
+                {preview.sample && <p className="sample">{preview.sample}</p>}
               </div>
             )}
             {(!adding || preview) && (
@@ -1057,7 +1201,7 @@ export function Form({
                 />
               </label>
             )}
-            {(!adding || preview) && (
+            {(!adding || preview) && (prefs.auto || !adding) && (
               <label>
                 {t("自动翻译")}
                 <select value={mode} onChange={(e) => setMode(e.target.value)}>
@@ -1068,6 +1212,25 @@ export function Form({
                   <option value="off">{t("关闭")}</option>
                 </select>
               </label>
+            )}
+            {adding && preview && (
+              <p className="sm" role="status">
+                {prefs.askTranslation
+                  ? en
+                    ? "Choose how to translate when you encounter foreign text."
+                    : "遇到外文时再选择翻译方式。"
+                  : translateList || translateBody
+                    ? en
+                      ? `Foreign text in ${translateList && translateBody ? "the list and reader" : translateList ? "the list" : "the reader"} goes to the selected model for translation into ${targets[prefs.target] || prefs.target}. Charges may apply.`
+                      : `${translateList && translateBody ? "列表和正文" : translateList ? "列表" : "正文"}中的外文将发送给所选模型，翻译为${targets[prefs.target] || prefs.target}，可能产生费用。`
+                    : !prefs.auto
+                      ? en
+                        ? "Automatic translation is off in Reading settings."
+                        : "阅读设置中已关闭自动翻译。"
+                      : en
+                        ? "Manual translation only."
+                        : "仅手动翻译。"}
+              </p>
             )}
             {edit && (
               <button

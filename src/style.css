@@ -640,7 +640,9 @@ footer .healthLink:hover {
   }
 }
 @keyframes refreshSpin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 footer .push {
   margin-left: auto;
@@ -1185,7 +1187,7 @@ img.avatar {
   width: 40px;
   height: 40px;
 }
-.row.dense h3:not(:empty) + p {
+.row.dense h3:not(:empty) + p:not(.passage) {
   display: none;
 }
 .rowSave {
@@ -1488,4 +1490,120 @@ header :is(button, input, select, a, [role="button"]),
 #msg {
   max-height: 40%;
   overflow: auto;
+}
+.timeline {
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.repair {
+  color: var(--blue);
+  text-align: left;
+}
+.lookup {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.lookup > .link {
+  display: block;
+  text-align: left;
+}
+.lookup .preview,
+.sample {
+  overflow-wrap: anywhere;
+}
+.sample {
+  white-space: pre-line;
+  line-height: 1.7;
+  max-height: 12em;
+  overflow: auto;
+}
+.serif .copy,
+.serif .headline {
+  font-family: Georgia, "Songti SC", serif;
+}
+.copy,
+.copy .paragraph .translation {
+  line-height: var(--leading);
+}
+.selection .flex {
+  flex-wrap: wrap;
+}
+.rowFavorite {
+  opacity: 0;
+  padding: 3px;
+  color: var(--dim);
+}
+.row:is(:hover, :focus-within) .rowFavorite,
+.rowFavorite.star {
+  opacity: 1;
+}
+.reveal {
+  display: block;
+  font-size: 12px;
+  padding: 8px 18px;
+  width: 100%;
+  border-bottom: 1px solid var(--line);
+}
+.timeline {
+  flex-shrink: 0;
+}
+.day.lookup {
+  padding: 10px 14px;
+}
+.day.lookup .chips {
+  margin-top: 6px;
+  color: var(--blue);
+}
+.lookup .preview {
+  margin: 10px 0;
+  padding: 14px;
+}
+.lookup .preview .link + .link {
+  margin-left: 10px;
+  color: var(--dim);
+}
+.lookup .primary {
+  margin-top: 6px;
+}
+.lookup .flex .primary {
+  margin: 0;
+  white-space: nowrap;
+}
+.lookup p.sm + .flex {
+  margin-top: 12px;
+}
+.lookup .preview .sample {
+  margin-top: 6px;
+}
+@container (min-width: 1000px) {
+  .focus .copy > .photo {
+    width: calc(100% + 8cqw);
+    margin-inline: -4cqw;
+  }
+  .focus .copy > .photo img {
+    max-height: 90vh;
+  }
+}
+
+.continuous .row .tweet {
+  display: block;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.row mark {
+  color: inherit;
+  background: light-dark(#ffeb9c, #79551b);
+}
+
+.row p.passage {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.copy .found {
+  background: light-dark(#fff6d9, #493d20);
+  box-shadow: -3px 0 #d3a327;
+  padding-inline: 8px;
 }

@@ -262,3 +262,98 @@ test("Jike profile shares work with automatic and explicit detection", () => {
   }
   assert.equal(detect("okjk.co.evil.example/abc").short, false);
 });
+
+test("author discovery normalizes supported profiles and excludes unsafe or deprecated claims", async () => {
+  const { findAuthors } = await import("../src/authors.ts");
+  const value = (v: string) => ({ mainsnak: { datavalue: { value: v } } });
+  const hits = await findAuthors("Lin", true, async (url) => {
+    const q = new URL(url).searchParams;
+    if (q.has("search"))
+      return JSON.stringify({ search: [{ id: "Q123", label: "Lin" }] });
+    assert.equal(q.get("ids"), "Q123");
+    return JSON.stringify({
+      entities: {
+        Q123: {
+          claims: {
+            P2002: [value("Lin"), value("lin"), value("a/b")],
+            P2003: [value("lin.dev")],
+            P856: [
+              value("javascript:bad"),
+              value("https://user:secret@example.org"),
+              value("https://example.org"),
+            ],
+            P3579: [{ ...value("123"), rank: "deprecated" }],
+          },
+        },
+      },
+    });
+  });
+  assert.deepEqual(
+    hits[0].links.map((p) => p.url),
+    [
+      "https://x.com/lin",
+      "https://www.instagram.com/lin.dev/",
+      "https://example.org/",
+    ],
+  );
+});
+
+test("folding respects author, date, selection and expansion", async () => {
+  const { foldTimeline } = await import("../src/flow.ts");
+  const posts = ["a", "b", "c", "d", "e"].map((id, i) => ({
+    id,
+    feed: i === 4 ? "other" : "author",
+    social: true,
+    date: i < 3 ? 100 : 50,
+    title: id,
+    excerpt: id,
+    seen: 0,
+    star: 0,
+    discovered: 100,
+  }));
+  const run = (expanded: string[], selected: string, groups: string[][] = []) =>
+    foldTimeline(posts, groups, (id) => id, 100, expanded, selected).list.map(
+      (p) => p.id,
+    );
+  assert.deepEqual(run([], ""), ["a", "d", "e"]);
+  assert.equal(run(["a"], "").length, 5);
+  assert.equal(run([], "b").length, 5);
+  assert.deepEqual(run([], "", [["e", "d"]]), ["a", "d"]);
+  assert.equal(posts.length, 5);
+});
+
+test("matching bodies fold across different titles but empty posts stay separate", () => {
+  const items = [
+    { id: "a", title: "A", bodyHash: "text", minutes: 0.3 },
+    { id: "b", title: "B", bodyHash: "text", minutes: 0.3 },
+    { id: "c", title: "C", bodyHash: "empty", minutes: 0 },
+    { id: "d", title: "D", bodyHash: "empty", minutes: 0 },
+  ];
+  assert.deepEqual(
+    filterPosts(items, true).map((p) => p.id),
+    ["a", "c", "d"],
+  );
+});
+test("translation waits for a choice on a new library without resetting existing preferences", async (t) => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "feeds-choice-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const path = join(dir, "reader.sqlite");
+  const store = new Store(path);
+  assert.equal(store.prefs.auto, false);
+  assert.equal(store.prefs.askTranslation, true);
+  store.prefs = {
+    ...store.prefs,
+    auto: true,
+    askTranslation: false,
+    target: "ja",
+  };
+  store.db.close();
+  const restored = new Store(path);
+  assert.equal(restored.prefs.auto, true);
+  assert.equal(restored.prefs.target, "ja");
+  assert.equal(restored.prefs.askTranslation, false);
+  restored.db.close();
+});

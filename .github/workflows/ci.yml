@@ -22,7 +22,7 @@ jobs:
           - name: Typecheck
             command: npm run typecheck
           - name: Tests (Chrome)
-            command: npm test
+            command: xvfb-run -a npm test
     env:
       FEEDS_TEST_CHROME: '1'
     steps:

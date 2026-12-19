@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { extractPosts, xFeed } from "../src/x.ts";
+import { collectPosts, extractPosts, xFeed } from "../src/x.ts";
 import { visibleCards, cards } from "../src/social.ts";
 test(
   "Chrome reads both X article layouts and extracts profile cards",
@@ -23,6 +23,14 @@ test(
       assert.equal(
         new Date(f.items[1].date).toISOString().slice(0, 10),
         "2026-12-14",
+      );
+      await page.setContent(`<main style="height:4400px"><article><a href="/test/status/1">one</a></article></main><script>
+        addEventListener("scroll",()=>{if(scrollY>3300)document.querySelector("article").innerHTML='<a href="/test/status/2">two</a>'})
+      </script>`);
+      const collected = await collectPosts(page);
+      assert.deepEqual(
+        [...new Set(collected.map((p) => p.path))],
+        ["/test/status/1", "/test/status/2"],
       );
       await page.setContent(`<div class="Profile-main"><div class="List-item"><h2 class="ContentItem-title"><a href="https://www.zhihu.com/question/123">question</a></h2></div></div>
  <article><a title="12:00" href="https://weibo.com/1234/example">time</a><div class="detail_wbtext">post</div></article>
@@ -150,5 +158,49 @@ test(
       post.body[1].anchors.map((a: { url: string }) => a.url),
       ["https://x.com/source/status/13", "https://example.org/article"],
     );
+  },
+);
+
+test(
+  "queued X refreshes share one minimized Chrome and release the profile before other jobs",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { XReader } = await import("../src/x.ts");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "feeds-batch-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const reader = new XReader(dir);
+    const launch = reader.launch.bind(reader);
+    const calls = t.mock.method(chromium, "launchPersistentContext");
+    reader.launch = async (...args) => {
+      const ctx = await launch(...args);
+      await ctx.route("**/*", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: '<article data-testid="tweet"><a href="/test/status/123"><time datetime="2026-01-01">Jan</time></a><div data-testid="tweetText">Updated silently</div></article>',
+        }),
+      );
+      return ctx;
+    };
+    const refresh = () =>
+      reader.enqueue(
+        () => reader.read("https://x.com/test", "xBrowser", true),
+        true,
+      );
+    const results = await Promise.all([
+      refresh(),
+      refresh(),
+      reader.enqueue(async () => {}, true),
+    ]);
+    assert.equal(calls.mock.callCount(), 1);
+    assert.equal(calls.mock.calls[0].arguments[1]?.headless, false);
+    assert.deepEqual(calls.mock.calls[0].arguments[1]?.args, [
+      "--start-minimized",
+    ]);
+    assert.equal(results[0].items[0].excerpt, "Updated silently");
+    assert.equal(results[1].items[0].excerpt, "Updated silently");
+    assert.equal(reader.loginOpen(), false);
   },
 );
