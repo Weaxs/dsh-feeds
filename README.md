@@ -16,6 +16,8 @@ Feeds accepts all DSH versions, including prereleases. Features depend on the AP
 2. Open **Feeds** in the sidebar and click **+**. Paste a blog URL, an RSS or Atom feed, or a social profile. Try `https://www.ruanyifeng.com/blog/atom.xml` for a first read.
 3. Check the preview, choose a group and translation scope, and click **Subscribe**. With an empty library, you can preview the example blog from the add dialog without subscribing. If you already have an OPML file, import it in **Reading settings** and refresh.
 
+When you open Feeds, the host checks npm for a newer stable version of `dsh-feeds`. If npm is unavailable, it tries registry.npmmirror.com. Results are cached for one hour. No subscription data is sent. Click the badge beside the Feeds title to open the plugin details in DSH. If your host lacks plugin navigation, the badge opens GitHub Releases. Feeds never installs updates automatically. Local development builds skip the check.
+
 For DSH Web, run these commands on the machine hosting DSH.
 
 ```sh

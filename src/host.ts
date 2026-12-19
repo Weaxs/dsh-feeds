@@ -1,3 +1,4 @@
+import { updateCheck } from "./update.ts";
 import { findAuthors } from "./authors.ts";
 import type {} from "@deepseek-ai/dsh-agent-default-model";
 import type {
@@ -38,6 +39,10 @@ import { translationParts } from "./reading.ts";
 import { download, downloadWeiboImage } from "./net.ts";
 import { XReader } from "./x.ts";
 import { Store } from "./store.ts";
+declare const __FEEDS_VERSION__: string;
+const checkUpdate = updateCheck(
+  typeof __FEEDS_VERSION__ === "string" ? __FEEDS_VERSION__ : "0.0.0-dev.local",
+);
 const validMode = (m = "inherit") =>
   ["both", "list", "body", "off"].includes(m) ? m : "inherit";
 const errorText = (e: unknown) =>
@@ -328,6 +333,9 @@ export default class Feeds extends TypertRemoteService {
       count: data.items.length,
       titles: data.items.slice(0, 3).map((e) => e.title),
     };
+  }
+  async availableUpdate() {
+    return checkUpdate();
   }
   async findAuthors(request: { query: string; en: boolean }) {
     return findAuthors(request.query, request.en);

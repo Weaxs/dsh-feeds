@@ -79,7 +79,7 @@ import {
   translationParts,
   prose,
 } from "./reading.ts";
-import { defaultPreferences, needs, targets } from "./common.ts";
+import { defaultPreferences, needs, targets, updateInterval } from "./common.ts";
 import { Form } from "./forms.tsx";
 const colors = [
   "#386bd1",
@@ -858,6 +858,51 @@ function Detail({
         </button>
       </div>
     </div>
+  );
+}
+function UpdateNotice({ api }: { api: ReaderApi }) {
+  const { en } = useCopy();
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const check = async () => {
+      if (document.hidden) return;
+      try {
+        const value = await api.availableUpdate();
+        if (live) setVersion(value);
+      } catch {
+        // Older hosts may not provide this method yet.
+      }
+    };
+    void check();
+    const interval = setInterval(check, updateInterval);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      live = false;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [api]);
+  if (!version) return null;
+  const label = en
+    ? `Feeds v${version} is available. Open Plugins to update`
+    : `订阅 v${version} 已发布，点击前往插件页更新`;
+  return (
+    <a
+      className="updateNotice"
+      lang={en ? "en" : "zh"}
+      aria-label={label}
+      title={label}
+      target="_blank"
+      rel="noopener noreferrer"
+      href="https://github.com/Weaxs/dsh-feeds/releases/latest"
+      onClick={(e) => {
+        if (api.openPlugin()) e.preventDefault();
+      }}
+    >
+      <span>{en ? "Update" : "新版本"} </span>
+      <strong>↑ v{version}</strong>
+    </a>
   );
 }
 export function Reader({ api }: { api: ReaderApi }) {
@@ -1973,6 +2018,7 @@ export function Reader({ api }: { api: ReaderApi }) {
             <FeedsIcon />
           </div>
           <b>{t("订阅")}</b>
+          <UpdateNotice api={api} />
           <button
             className="icon push"
             title={en ? "Refresh all feeds" : "刷新全部订阅"}

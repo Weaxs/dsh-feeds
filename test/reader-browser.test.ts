@@ -558,7 +558,28 @@ test(
         await page.goto("http://localhost:9123/?" + mode + "&" + lang);
         await page.addScriptTag({ content: outputFiles[0].text });
       };
+      await open("upgrade");
+      const update = page.locator(".updateNotice");
+      await update.waitFor();
+      assert.match(
+        (await update.getAttribute("aria-label")) ?? "",
+        lang === "zh" ? /订阅 v0\.1\.10/ : /Feeds v0\.1\.10/,
+      );
+      for (const width of [172, 202, 270]) {
+        await page
+          .locator("main")
+          .evaluate((el, w) => el.style.setProperty("--a", w + "px"), width);
+        assert.ok(
+          await update.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        );
+      }
+      await page.setViewportSize({ width: 390, height: 680 });
+      await page.locator("section header .icon").first().click();
+      await update.press("Enter");
+      assert.deepEqual(await page.evaluate(() => window.calls), ["openPlugin"]);
+      await page.setViewportSize({ width: 1250, height: 680 });
       await open("empty");
+      assert.equal(await update.count(), 0);
       await page.locator("article .empty .primary").click();
       await page.getByText(/试读示例|Preview an example/).press("Enter");
       await page.locator(".preview").waitFor();
