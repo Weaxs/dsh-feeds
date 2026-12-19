@@ -14,7 +14,7 @@ Feeds accepts all DSH versions, including prereleases. Features depend on the AP
 
 1. In DSH Desktop, open **Plugins**, add a third-party plugin, and enter the absolute path to the `.tgz`. Enable it and keep the file in case DSH needs to reinstall it.
 2. Open **Feeds** in the sidebar and click **+**. Paste a blog URL, an RSS or Atom feed, or a social profile. Try `https://www.ruanyifeng.com/blog/atom.xml` for a first read.
-3. Check the preview, pick a group, and click **Subscribe**. If you already have an OPML file, import it in **Reading settings** and refresh.
+3. Check the preview, choose a group and translation scope, and click **Subscribe**. With an empty library, you can preview the example blog from the add dialog without subscribing. If you already have an OPML file, import it in **Reading settings** and refresh.
 
 For DSH Web, run these commands on the machine hosting DSH.
 
@@ -24,6 +24,8 @@ dsh web
 ```
 
 ## Follow a profile
+
+In **Add feed**, choose **Find an author across platforms**. Search sends the name to Wikidata. Results can include an official website, X, Instagram, Weibo and YouTube. Wikidata coverage varies, and a website may have no discoverable feed. Check each URL, preview the accounts you want, then select and confirm. Selecting multiple previews groups the new feeds under the author on this device. If one fails, successful subscriptions remain available.
 
 | Source | What to paste | How Feeds gets the posts |
 | --- | --- | --- |
@@ -54,6 +56,10 @@ For an existing RSSHub feed, open **Manage feed**, choose another instance and s
 
 ## Catch up without losing your place
 
+- In **Today**, switch between **All**, **Articles** and short **Posts**. Pin feeds to add a **Pinned** filter. Filters include yesterday’s section. Today’s summary estimates reading time from available feed text, using excerpts for older entries. Three or more consecutive short posts from one author on the same day fold together. Expand the group to read each post. The caught-up message covers today only and appears in **All** once today’s items are read.
+- Open a feed to check for a matching name or a refresh problem. **Review accounts** opens the author picker. Check the platforms and select the accounts before saving. You can also choose **Group by author** from the feed’s list menu.
+- Double-click a desktop list item for focused reading, or press **F**. In unread-only mode use **F**, since opening an item removes it from the unread list.
+- Use **Reading settings** to change typeface and line spacing, hide unread counts or disable folding.
 - Paste an X post or a numeric Weibo profile or post link into **Add feed**. Check the detected account and preview before you confirm.
 - Open **Reading settings → Browser accounts** to check a platform or sign in again. The status reflects the last fetch. Keep the settings page open and quit the dedicated Chrome after signing in to retry all feeds on that platform.
 - New posts wait behind a **↑ new** button while you read. Click it to jump to the top. Switching feeds also shows the latest posts.
@@ -66,20 +72,22 @@ Click the translation icon above a post, or select just the sentence you’re st
 
 <img src="https://raw.githubusercontent.com/Weaxs/dsh-feeds/main/docs/images/translation.png" alt="English paragraphs followed by their Chinese translations in the reader" width="520">
 
-**Automatic translation is on by default.** Visible foreign-language paragraphs and the titles and previews of unread posts or posts you open go to your selected model, which may charge for usage. Feeds starts with the DSH default model and Simplified Chinese. Turn off list translation if you only want to translate posts you open. Turn off automatic translation entirely to translate on demand. Language detection runs locally and can misidentify short phrases. Select the original text and choose **Translate** to bypass the language check.
+**New libraries ask before translating automatically.** Choose body only, list and body, or manual translation when foreign text appears. Existing libraries keep their settings. With automatic translation enabled, visible foreign-language paragraphs and the titles and previews of unread posts or posts you open go to your selected model, which may charge for usage. Feeds starts with the DSH default model and Simplified Chinese. Turn off list translation if you only want to translate posts you open. Turn off automatic translation entirely to translate on demand. Language detection runs locally and can misidentify short phrases. Select the original text and choose **Translate** to bypass the language check.
 
-You can also select a passage and ask DeepSeek about it. Feeds appends the passage to a chat draft. You decide when to send it.
+You can also select a passage and ask DeepSeek about it. Feeds appends the passage to a chat draft. You decide when to send it. Select text for **Explain** or **Fact-check**, or choose **One-minute summary** from the article menu. From **Article actions**, **Trace this author’s views** and **Compare other authors** draft questions asking DeepSeek to search your library and cite sources. Coverage depends on saved posts and the tools available in your chat.
 
 Choose **Compact list** in the list’s **⋯** menu to hide article summaries and limit titles and short posts to two lines. Choose **Standard list** to switch back.
 
 Feeds remembers your last source, selected post and reading position on this device. Settings save automatically. Use **Back** or **Esc** to return to the reader. Light and dark colors follow DSH.
 
+- Choose **Posts** in Today to read consecutive updates without folding them by author or clipping their previews to a few lines. Open a post for longer text and media included by the source.
+- Press **/** to search the current list by title, author, source, excerpt and local text. Matches include previously extracted articles. Typing a search does not start automatic translation of unopened results. Press **Enter** to open the first result at the matching passage or **Esc** to return to your previous place.
 - Pick a list style from **⋯** while viewing a feed. Its choice also applies in mixed lists. Instagram and Xiaohongshu use **Photo list** by default. Click a cover to browse the images included in the post.
 - Choose **Read full article** to fetch a public page in the reader. Feeds extracts text, links and media locally and caches the result. If a page requires sign-in or hides its text, the original link is still available.
 - Right-click a feed to mute it for seven days or indefinitely. Muted feeds keep refreshing and stay available directly, in Starred and in Read Later. Their posts stop appearing in combined lists and unread counts.
-- Use **Refresh all feeds** beside the sidebar title to check every active subscription. Press **R** to refresh only the current scope.
+- Use **Refresh all feeds** beside the sidebar title to check every active subscription. Press **R** to refresh only the current scope. In Starred and Read Later this checks just the active feeds represented in that collection. Empty collections make no requests.
 - **Subscription health** in Reading settings lists sign-in problems, failed requests and feeds with no successful refresh for seven days.
-- In **Read later**, a read post leaves the queue after the end stays visible for three seconds. It stays open until you move on. Stars are preserved.
+- In **Read later**, a read post leaves the queue after the end stays visible for three seconds. It stays open until you move on. Stars are preserved. For bookmarked articles, **Save full text offline** fetches and caches the text on this device. Images and videos may still need a connection. Changes to the source text or link invalidate the saved copy.
 
 ## A few shortcuts
 
@@ -99,8 +107,9 @@ Right-click a feed or group to rename it or mark it read. **Unsubscribe** remove
 
 - Opening a post marks it read. In the regular view, the first post also counts as read after about eight seconds of focused reading. In unread-only mode, open a post to mark it read.
 - On first import, dated posts older than 24 hours start as read. Unsubscribing keeps starred posts, posts on this device’s Read Later list, and their cached translations. Other posts from that feed are deleted. Subscribe again to reconnect saved posts.
+- **List actions → Find duplicates with AI** asks before sending the indicated number of titles and excerpts to the selected model. Usage may incur charges. Review matches by expanding them or choose **Undo AI grouping**. This only changes the current view. Changing the comparison set clears the groups.
 - Duplicate grouping and AI filtering are optional. A filter sends source names, titles, and excerpts to your model. Starred and saved posts stay visible. Clear the rule to stop filtering.
-- Feeds checks RSS and RSSHub every 30 minutes and browser sources hourly while the DSH host is running. X may briefly open a minimized Chrome window. You can switch off background refresh for X or for all sources. Quitting DSH pauses refresh.
+- Feeds checks RSS and RSSHub every 30 minutes and browser sources hourly while the DSH host is running. Manual and scheduled browser refreshes use headless Chrome except for X. Consecutive X refreshes share a minimized Chrome window because X can reject headless requests. The window may appear briefly at startup. Preview and sign-in can still open a window. You can switch off background refresh for X or for all sources. Quitting DSH pauses refresh.
 
 </details>
 
@@ -131,6 +140,6 @@ npm run check:pack
 
 Biome checks source files, tests and build scripts. Errors fail CI. The overrides in `biome.json` report selected rules as warnings in files with existing findings. `npm run pack` runs `npm run build` before packing.
 
-The installable `.tgz` appears in the project root. Without Chrome, `npm test` skips browser tests. DSH supplies React and its SDK. See [third-party notices](THIRD_PARTY.txt).
+The installable `.tgz` appears in the project root. Without Chrome, `npm test` skips browser tests. On Linux without a display, run `FEEDS_TEST_CHROME=1 xvfb-run -a npm test` for the minimized-window test. DSH supplies React and its SDK. See [third-party notices](THIRD_PARTY.txt).
 
 Publishing a GitHub Release builds and verifies the package from its tag. The [workflow](.github/workflows/release.yml) uploads the same tarball to GitHub and npm. Stable versions use `latest` and prereleases use `next`. A tag push alone won’t publish anything. Keep the source manifest private and unversioned.

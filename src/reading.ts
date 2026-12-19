@@ -54,3 +54,10 @@ export function translationParts(item: {
   }
   return parts;
 }
+
+export function readingMinutes(text: string) {
+  return (
+    (text.match(/\p{Script=Han}/gu) || []).length / 400 +
+    (text.match(/[a-zA-Z]+/g) || []).length / 220
+  );
+}

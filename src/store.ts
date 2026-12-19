@@ -1,3 +1,4 @@
+import { readingMinutes } from "./reading.ts";
 import { defaultPreferences } from "./common.ts";
 import type {
   Subscription,
@@ -12,6 +13,11 @@ export class Store {
   readonly db: DatabaseSync;
   constructor(path: string) {
     this.db = new DatabaseSync(path);
+    const fresh = !this.db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='feeds'",
+      )
+      .get();
     this.db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS feeds(id TEXT PRIMARY KEY,url TEXT UNIQUE,name TEXT,category TEXT,kind TEXT,error TEXT DEFAULT '',updated INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS hub_routes(feed TEXT PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE,target TEXT UNIQUE,route TEXT);
@@ -32,6 +38,8 @@ export class Store {
  CREATE TABLE IF NOT EXISTS decisions(post TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,k TEXT,action TEXT);
  INSERT OR IGNORE INTO discovered SELECT posts.id,coalesce(nullif(feeds.updated,0),unixepoch()*1000) FROM posts JOIN feeds ON posts.feed=feeds.id;
  CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,json TEXT);`);
+    if (fresh)
+      this.prefs = { ...defaultPreferences, auto: false, askTranslation: true };
     this.expireRemovals();
     this.expireTranslations();
   }
@@ -198,6 +206,7 @@ export class Store {
         )
           item.date = Number(previous.get(id, item.id)?.date || 0);
 
+        item.minutes = readingMinutes(body.map((b) => b.text).join(" "));
         item.bodyHash = hash(body);
         insert.run(
           item.id,
@@ -226,6 +235,36 @@ export class Store {
       )
       .all()
       .map(({ info, ...s }) => ({ ...JSON.parse(info as string), ...s }));
+  }
+  searchBody(query: string) {
+    const term = query.trim().toLowerCase();
+    const hits = new Map<string, string>();
+    if (!term) return hits;
+    const rows = this.db.prepare(
+      "SELECT posts.id,posts.info,posts.body,originals.source,originals.body AS cached FROM posts LEFT JOIN originals ON originals.post=posts.id",
+    );
+    for (const row of rows.iterate()) {
+      let body = row.body;
+      if (row.cached) {
+        const item = JSON.parse(String(row.info));
+        if (row.source === hash(item.bodyHash, item.href)) body = row.cached;
+      }
+      for (const { text } of JSON.parse(String(body)) as Item["body"]) {
+        if (!text) continue;
+        const index = text.toLowerCase().indexOf(term);
+        if (index < 0) continue;
+        const start = Math.max(0, index - 32);
+        const end = index + Math.min(term.length, 80) + 64;
+        hits.set(
+          String(row.id),
+          (start ? "…" : "") +
+            text.slice(start, end) +
+            (end < text.length ? "…" : ""),
+        );
+        break;
+      }
+    }
+    return hits;
   }
   original(id: string, bodyHash?: string): Item {
     const item = this.detail(id);

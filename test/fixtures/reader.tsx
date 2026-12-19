@@ -54,9 +54,59 @@ if (location.search.includes("listTranslation")) {
     excerpt: "This is a sample article preview.",
   }));
 }
+if (location.search.includes("mixed")) {
+  state.feeds.push({
+    ...feed,
+    id: "second",
+    name: "@Example",
+    kind: "xBrowser",
+    error: browserIssues.login,
+  });
+  state.posts.push({
+    ...article,
+    id: "b",
+    social: true,
+    title: "",
+    excerpt: "Short update",
+  });
+}
+if (location.search.includes("empty")) {
+  state.posts = [];
+  state.feeds = [];
+}
+if (location.search.includes("fresh")) {
+  Object.assign(state.prefs, { auto: false, askTranslation: true });
+  state.posts = ["a", "b", "c", "d"].map((id) => ({
+    ...article,
+    id,
+    social: id !== "a",
+    excerpt: "Short post in English " + id,
+  }));
+}
 window.marks = [];
 window.requests = [];
 const api: Partial<ReaderApi> = {
+  similar: async ({ ids }) => {
+    window.calls.push("similar");
+    return [ids.slice(0, 2)];
+  },
+  findAuthors: async () => [
+    {
+      id: "Q1",
+      label: "A Writer",
+      description: "Example",
+      links: [
+        { kind: "rss", url: "https://example.org/blog" },
+        { kind: "xBrowser", url: "https://x.com/sample" },
+      ],
+    },
+  ],
+  addFeed: async ({ url, name }) => {
+    const id = "feed" + state.feeds.length;
+    state.feeds.push({ ...feed, id, url, name });
+    return id;
+  },
+  ask: (prompt) => window.calls.push(prompt),
   saveOptions: async (prefs) => {
     Object.assign(state.prefs, prefs);
     return true;
@@ -79,6 +129,14 @@ const api: Partial<ReaderApi> = {
     state.feeds = [feed, { ...feed, id: "other", name: "Second" }];
     return true;
   },
+  searchBody: async ({ query }) => {
+    if (state.revision === "replaced") return [];
+    if (query === "slow")
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    return query === "paragraph" || query === "slow"
+      ? [["a", "First English paragraph"]]
+      : [];
+  },
   fullText: async () => ({ ...article, body: [{ text: "Expanded article" }] }),
   models: async () => ({ options: [], current: null, failed: [] }),
   loginX: async ({ kind }) => {
@@ -86,10 +144,10 @@ const api: Partial<ReaderApi> = {
     return true;
   },
   loginOpen: async () => false,
-  preview: async ({ kind }) => {
+  preview: async ({ kind, value }) => {
     window.calls.push(kind ?? "");
     return {
-      url: "https://x.com/sample",
+      url: value,
       count: 1,
       name: "@sample",
       titles: ["Post"],
@@ -120,9 +178,8 @@ const api: Partial<ReaderApi> = {
   }),
   mark: async (req) => {
     window.marks.push(req);
-    if (req.key === "seen")
-      for (const post of state.posts)
-        if (req.ids.includes(post.id)) post.seen = Number(req.value);
+    for (const post of state.posts)
+      if (req.ids.includes(post.id)) post[req.key] = Number(req.value);
     return true;
   },
   translatePost: async (req) => {

@@ -254,7 +254,7 @@ export function usePosition(id: string, ready: boolean) {
     };
     const observer = new ResizeObserver(restore);
     observer.observe(ref.current);
-    restore();
+    el.scrollTop = target;
     function user() {
       target = 0;
       observer.disconnect();

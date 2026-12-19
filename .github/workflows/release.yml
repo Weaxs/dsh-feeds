@@ -36,7 +36,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - run: xvfb-run -a npm test
       - run: npm run pack && npm run check:pack
       - run: git diff --exit-code
       - uses: actions/upload-artifact@v4

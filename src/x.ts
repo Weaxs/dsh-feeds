@@ -78,6 +78,27 @@ export function extractPosts() {
   });
 }
 
+// Virtualized timelines can remove earlier articles while scrolling.
+export async function collectPosts(page: import("playwright-core").Page) {
+  const posts = await page.evaluate(extractPosts);
+  if (!posts.length) return posts;
+  let bottom = false;
+  for (let step = 0; step < 10; step++) {
+    const distance = await page.evaluate(() =>
+      Math.min(
+        innerHeight * 0.9,
+        document.documentElement.scrollHeight - innerHeight - scrollY,
+      ),
+    );
+    if (distance <= 1 && bottom) break;
+    bottom = distance <= 1;
+    if (!bottom) await page.mouse.wheel(0, distance);
+    await page.waitForTimeout(bottom ? 650 : 400);
+    posts.push(...(await page.evaluate(extractPosts)));
+  }
+  return posts;
+}
+
 type Quote = { text?: string; path?: string; anchors?: Block["anchors"] };
 // X sometimes renders the entire quote as a clickable div without a permalink.
 // Read only quote metadata from the timeline the profile has already loaded.
@@ -181,13 +202,28 @@ export function xFeed(
 export class XReader {
   readonly dir: string;
   queue: Promise<unknown>;
+  private readonly queuedX: boolean[] = [];
+  private shared?: import("playwright-core").BrowserContext;
   loginProcess?: import("node:child_process").ChildProcess;
   constructor(dir: string) {
     this.dir = dir;
     this.queue = Promise.resolve();
   }
-  enqueue<T>(task: () => Promise<T>) {
-    const job = this.queue.then(task);
+  enqueue<T>(task: () => Promise<T>, refreshX = false) {
+    this.queuedX.push(refreshX);
+    const job = this.queue.then(async () => {
+      this.queuedX.shift();
+      try {
+        return await task();
+      } finally {
+        // A queued refresh can be skipped after settings change or a feed is removed.
+        if (this.shared && !this.queuedX[0]) {
+          const ctx = this.shared;
+          this.shared = undefined;
+          await ctx.close();
+        }
+      }
+    });
     this.queue = job.catch(() => {});
     return job;
   }
@@ -218,6 +254,7 @@ export class XReader {
   }
   loginOpen() {
     if (this.loginProcess) return true;
+    if (this.shared) return false;
     // A crashed Chrome may leave a hostname-PID symlink. Chrome handles stale locks.
     try {
       const target = readlinkSync(join(this.dir, "SingletonLock"));
@@ -232,7 +269,7 @@ export class XReader {
       );
     }
   }
-  async read(url: string, kind = "xBrowser", background = false) {
+  async read(url: string, kind = "xBrowser", refresh = true) {
     if (!Object.hasOwn(browserTypes, kind) || address(kind, url) !== url)
       throw Error("请检查主页地址和平台");
     if (
@@ -240,23 +277,12 @@ export class XReader {
       (kind !== "instagramBrowser" && !existsSync(this.dir))
     )
       throw Error(browserIssues.login);
-    const minimized = background && kind === "xBrowser";
-    const ctx = await this.launch(background && !minimized, minimized);
+    const minimized = refresh && kind === "xBrowser";
+    const ctx =
+      this.shared ?? (await this.launch(refresh && !minimized, minimized));
+    let cleanup: (() => void) | undefined;
     try {
       const page = ctx.pages()[0] || (await ctx.newPage());
-      if (minimized) {
-        const session = await ctx.newCDPSession(page);
-        try {
-          const { windowId } = await session.send("Browser.getWindowForTarget");
-          await session.send("Browser.setWindowBounds", {
-            windowId,
-            bounds: { windowState: "minimized" },
-          });
-        } catch {
-        } finally {
-          await session.detach();
-        }
-      }
       if (kind !== "xBrowser") {
         const avatars = new Map();
         if (kind === "weiboBrowser")
@@ -278,9 +304,21 @@ export class XReader {
           feed.icon = await weiboIcon(avatars.get(feed.icon));
         return feed;
       }
+      if (minimized && !this.shared) {
+        const session = await ctx.newCDPSession(page);
+        try {
+          const { windowId } = await session.send("Browser.getWindowForTarget");
+          await session.send("Browser.setWindowBounds", {
+            windowId,
+            bounds: { windowState: "minimized" },
+          });
+        } finally {
+          await session.detach();
+        }
+      }
       const quotes = new Map<string, Quote>();
       let status;
-      page.on("response", (r) => {
+      const capture = (r: import("playwright-core").Response) => {
         if (
           /^https:\/\/(?:api\.)?x\.com\/(?:i\/api\/)?graphql\/[^/]+\/UserTweets/.test(
             r.url(),
@@ -293,7 +331,15 @@ export class XReader {
             .catch(() => {});
         if (r.request().isNavigationRequest() && r.frame() === page.mainFrame())
           status = r.status();
-      });
+      };
+      page.on("response", capture);
+      cleanup = () => page.off("response", capture);
+      if (minimized && !this.shared && this.queuedX[0]) {
+        this.shared = ctx;
+        ctx.once("close", () => {
+          if (this.shared === ctx) this.shared = undefined;
+        });
+      }
       try {
         await page.goto(url, {
           waitUntil: "domcontentloaded",
@@ -312,16 +358,11 @@ export class XReader {
       const current = new URL(page.url());
       if (current.origin + current.pathname.toLowerCase() !== url)
         throw Error(browserIssues.login);
-      const posts = [];
-      for (let i = 0; i < 4; i++) {
-        posts.push(...(await page.evaluate(extractPosts)));
-        if (i === 3 || !posts.length) break;
-        await page.mouse.wheel(0, 900);
-        await page.waitForTimeout(650);
-      }
+      const posts = await collectPosts(page);
       return xFeed(url, posts, quotes);
     } finally {
-      await ctx.close();
+      cleanup?.();
+      if (ctx !== this.shared) await ctx.close();
     }
   }
 }

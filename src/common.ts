@@ -236,6 +236,8 @@ export function weiboPhoto(url: string) {
   );
 }
 export const methods = [
+  "findAuthors",
+  "similar",
   "weiboImage",
   "previewHub",
   "snapshot",
@@ -252,6 +254,7 @@ export const methods = [
   "mark",
   "article",
   "fullText",
+  "searchBody",
   "models",
   "saveOptions",
   "translatePost",

@@ -86,6 +86,18 @@ test("agent full text search and batch reading", async () => {
     hits.map((h: { id: string }) => h.id),
     ["id1"],
   );
+  assert.equal(hits[0].group, "Tech");
+  assert.equal(hits[0].source, "Test");
+  assert.deepEqual(
+    JSON.parse(
+      await tools.feeds_search({ query: " Headline ", until: "2020-01-01" }),
+    ),
+    [],
+  );
+  assert.equal(
+    JSON.parse(await tools.feeds_search({ query: " Headline " })).length,
+    2,
+  );
   assert.equal(JSON.parse(await tools.feeds_read({ id: "id1,id2" })).length, 2);
   assert.equal(
     JSON.parse(await tools.feeds_read({ id: "id1" })).title,
@@ -179,8 +191,8 @@ test("host scheduler works without reader, honors preferences and stops on dispo
       "update feeds set updated=0,error='';update meta set attempt=0",
     );
     service.x.loginOpen = () => false;
-    service.loadFeed = async (url, _kind, bg) => {
-      calls.push([url, !!bg]);
+    service.loadFeed = async (url, _kind, refreshMode) => {
+      calls.push([url, !!refreshMode]);
       return { title: "Test", items: [first] };
     };
     const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -391,7 +403,7 @@ test("queued X jobs check the current settings before opening Chrome", async (t)
   await queued;
   assert.equal((await manual).updated, 1);
   assert.equal(read.mock.callCount(), 1);
-  assert.equal(read.mock.calls[0].arguments[2], false);
+  assert.equal(read.mock.calls[0].arguments[2], true);
 });
 
 test("changing the inherited model invalidates filter decisions", async (t) => {
@@ -547,7 +559,7 @@ test("RSSHub switch requires preview and preserves post identity and flags", asy
   const load = t.mock.method(
     host,
     "loadFeed",
-    (target: string, kind: string, _auto: boolean, identity: string) =>
+    (target: string, kind: string, _refreshMode: boolean, identity: string) =>
       parseFeed(xml, target, kind, identity),
   );
   const preview = await host.previewHub({
@@ -629,4 +641,103 @@ test("late refresh cannot roll back a switch and sensitive routes are not forwar
   );
   await assert.rejects(host.previewHub({ id: privateFeed, hub }), /凭据/);
   assert.equal(load.mock.callCount(), 2);
+});
+
+test("semantic groups reject overlaps and invented indices without changing posts", async (t) => {
+  const before = host.store.entries();
+  const generate = host.generate;
+  t.after(() => {
+    host.generate = generate;
+  });
+  const req = { ids: ["id1", "id2"] };
+  host.generate = async (_route, _instruction, payload) => {
+    assert.deepEqual(payload, [
+      [first.title, first.excerpt],
+      [first.title, first.excerpt],
+    ]);
+    return [[1, 0]];
+  };
+  await assert.rejects(host.similar({ ids: ["id1", "deleted"] }), /文章不存在/);
+  assert.deepEqual(await host.similar(req), [["id2", "id1"]]);
+  for (const invalid of [
+    [[1, 2]],
+    [
+      [0, 1],
+      [1, 0],
+    ],
+    [[0, 0]],
+    ["id1"],
+    null,
+  ]) {
+    host.generate = async () => invalid;
+    await assert.rejects(host.similar(req), /格式/);
+  }
+  assert.deepEqual(host.store.entries(), before);
+});
+
+test("manual and scheduled refresh use quiet mode while preview stays interactive", async (t) => {
+  const modes: boolean[] = [];
+  t.mock.method(host.x, "loginOpen", () => false);
+  t.mock.method(
+    host.x,
+    "read",
+    async (_url: string, _kind: string, refreshMode: boolean) => {
+      modes.push(refreshMode);
+      return { title: "Test", items: [] };
+    },
+  );
+  for (const [kind, url] of [
+    ["xBrowser", "https://x.com/author"],
+    ["instagramBrowser", "https://www.instagram.com/author/"],
+  ]) {
+    const preview = await host.preview({ kind, value: url });
+    assert.ok("url" in preview);
+    const id = await host.addFeed({
+      url: preview.url,
+      name: "Author",
+      group: "",
+    });
+    assert.deepEqual(await host.refresh({ ids: [id] }), []);
+    host.store.db.prepare("UPDATE feeds SET updated=0 WHERE id=?").run(id);
+    host.store.db.prepare("UPDATE meta SET attempt=0 WHERE feed=?").run(id);
+    assert.deepEqual(await host.refresh({ auto: true }), []);
+  }
+  assert.deepEqual(modes, [false, true, true, false, true, true]);
+});
+
+test("reader searches local passages and ignores obsolete full text and link metadata", async () => {
+  const { hash } = await import("../src/feed.ts");
+  const p = host.store.detail("id2");
+  host.store.db.prepare("INSERT INTO originals VALUES(?,?,?,?)").run(
+    p.id,
+    hash(p.bodyHash, p.href),
+    "cached",
+    JSON.stringify([
+      {
+        text: "Remember Café 100%_here",
+        anchors: [{ label: "link", url: "https://secret.invalid" }],
+      },
+    ]),
+  );
+  assert.deepEqual(await host.searchBody({ query: "DETAIL" }), [
+    ["id1", "A detail not in the teaser."],
+  ]);
+  assert.deepEqual(await host.searchBody({ query: "CAFÉ 100%_" }), [
+    ["id2", "Remember Café 100%_here"],
+  ]);
+  assert.deepEqual(await host.searchBody({ query: "secret.invalid" }), []);
+  assert.equal(
+    JSON.parse(await tools.feeds_search({ query: "Café" }))[0].id,
+    "id2",
+  );
+  assert.equal(
+    JSON.parse(await tools.feeds_read({ id: "id2" })).body[0].text,
+    "Remember Café 100%_here",
+  );
+  host.store.save(
+    f,
+    [{ ...first, id: "id2", href: "https://example.org/different" }],
+    false,
+  );
+  assert.deepEqual(await host.searchBody({ query: "Café" }), []);
 });

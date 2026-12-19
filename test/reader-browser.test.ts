@@ -116,6 +116,13 @@ test(
     await page.keyboard.press("r");
     await page.locator("#msg").waitFor();
     assert.equal(await page.locator("#feed .row").count(), 1);
+    await page.locator("main").press("/");
+    await page.locator("#find").fill("文章");
+    await page.locator("#find").press("Escape");
+    assert.equal(await page.locator("#feed .row").count(), 1);
+    await page.locator("main").press("u");
+    assert.equal(await page.locator(".arrivals").count(), 1);
+    await page.locator("main").press("u");
     await page.locator(".arrivals").click();
     assert.equal(await page.locator("#feed .row").count(), 2);
     await page.locator("aside .nav.active").click({ button: "right" });
@@ -132,6 +139,17 @@ test(
     });
     await page.locator("#feed .row").nth(1).waitFor({ state: "detached" });
     assert.equal(await page.locator("#feed .row").count(), 1);
+    await page.locator(".extra").click();
+    await page.locator("#feed .row").last().click();
+    await page.locator("main").press("/");
+    await page.locator("#find").fill("文章");
+    await page
+      .locator("#feed .row h3")
+      .filter({ hasText: /^文章$/ })
+      .waitFor();
+    await page.locator("#find").fill("missing");
+    await page.locator("#find").press("Escape");
+    assert.equal(await page.locator(".headline h1").innerText(), "文章");
     await page.evaluate(() => {
       window.state.posts[1].title = "Edited";
       window.state.revision = "edited";
@@ -360,6 +378,31 @@ test(
         await page.locator("#feed .row").waitFor();
       };
       await mount();
+      await page.locator("main").focus();
+      await page.keyboard.press("/");
+      const find = page.locator("#find");
+      await find.fill("slow");
+      await page.waitForTimeout(250);
+      await find.fill("missing");
+      await page.getByText(/No matches|未找到匹配/).waitFor();
+      await page.waitForTimeout(350);
+      assert.equal(await page.locator("#feed .row").count(), 0);
+      await find.fill("paragraph");
+      await page.locator("#feed .row mark").waitFor();
+      if (search.includes("layout")) {
+        await find.press("Enter");
+        await page.locator("#reader .found").waitFor();
+        assert.match(
+          await page.locator("#reader .found").innerText(),
+          /paragraph/i,
+        );
+      }
+      await page.keyboard.press("Escape");
+      await page.locator("#find").waitFor({ state: "detached" });
+      assert.equal(
+        await page.locator("#reader").evaluate((el) => el.scrollTop),
+        0,
+      );
       const height = () =>
         page.locator("#feed .row").evaluate((el) => el.clientHeight);
       const normal = await height();
@@ -372,6 +415,10 @@ test(
       await page.reload();
       await mount();
       assert.equal(await height(), compact);
+      await page.locator("main").press("/");
+      await find.fill("paragraph");
+      await page.locator("#feed .row mark").waitFor();
+      await find.press("Escape");
       await page.locator("section header button").last().click();
       await page
         .getByRole("menuitem", {
@@ -408,11 +455,15 @@ test(
             .evaluate((el) => getComputedStyle(el).colorScheme),
           "dark",
         );
-        await page.locator(".meta .link").click();
+        await page.locator("#feed .rowSave").click();
+        await page.getByRole("button", { name: "保存全文到本机" }).click();
+        await page.getByText("全文已保存到本机").waitFor();
         await page.getByText("Expanded article").first().waitFor();
         await page.locator("aside footer .icon").click();
         await page.locator(".settingsPage select").first().selectOption("21");
-        await page.locator(".settingsPage select").nth(2).selectOption("ja");
+        await page
+          .locator('.settingsPage select:has(option[value="ja"])')
+          .selectOption("ja");
         await page.keyboard.press("Escape");
         await page.locator(".settingsPage").waitFor({ state: "detached" });
         assert.equal(
@@ -425,7 +476,6 @@ test(
             .evaluate((el) => getComputedStyle(el).getPropertyValue("--size")),
           "21px",
         );
-        await page.locator("#feed .rowSave").click();
         await page.locator("#nav .nav").nth(2).click();
         await page.locator("#feed .row").click();
         await page.locator("article header .lucide-star").click();
@@ -479,5 +529,269 @@ test(
       "unread",
       "read",
     ]);
+  },
+);
+
+test(
+  "first preview, today filters, focus and comparison drafts in both locales",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles } = await build({
+      entryPoints: ["test/fixtures/reader.tsx"],
+      jsx: "automatic",
+      loader: { ".css": "text" },
+      bundle: true,
+      write: false,
+    });
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    for (const lang of ["zh", "en"]) {
+      const page = await browser.newPage({
+        viewport: { width: 1250, height: 680 },
+      });
+      page.setDefaultTimeout(3500);
+      await servePhotoFixture(page);
+      const open = async (mode: string) => {
+        await page.goto("http://localhost:9123/?" + mode + "&" + lang);
+        await page.addScriptTag({ content: outputFiles[0].text });
+      };
+      await open("empty");
+      await page.locator("article .empty .primary").click();
+      await page.getByText(/试读示例|Preview an example/).press("Enter");
+      await page.locator(".preview").waitFor();
+      await page.getByText(/可能产生费用|Charges may apply/).waitFor();
+      await page.locator("form select").last().selectOption("off");
+      await page.getByText(/仅手动翻译|Manual translation only/).waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("article .empty .primary").click();
+      await page.getByText(/跨平台搜索作者|Find an author across/).click();
+      await page.locator(".lookup input").fill("Writer");
+      await page.locator(".lookup input").press("Enter");
+      await page.getByText("A Writer · Example").click();
+      for (const el of await page.locator(".lookup .preview").all()) {
+        await el.locator("button").first().click();
+        await el.getByRole("checkbox").check();
+      }
+      assert.equal(await page.evaluate(() => window.state.feeds.length), 0);
+      await page.locator(".lookup .primary").click();
+      await page.locator(".feedLine").getByText("A Writer").waitFor();
+      assert.equal(await page.evaluate(() => window.state.feeds.length), 2);
+      await page.evaluate(() => localStorage.clear());
+      await open("fresh");
+      await page.getByText(/仅手动$|Manual only/).click();
+      await page.waitForFunction(() => !window.state.prefs.askTranslation);
+      assert.equal(await page.evaluate(() => window.requests.length), 0);
+      await page.locator(".reveal").click();
+      assert.equal(await page.locator(".row").count(), 4);
+      await page
+        .getByRole("button", {
+          name: lang === "zh" ? "列表操作" : "List actions",
+        })
+        .click();
+      await page.getByText(/AI 语义去重|Find duplicates with AI/).click();
+      assert.equal(
+        await page.evaluate(() => window.calls.includes("similar")),
+        false,
+      );
+      await page
+        .getByRole("button", {
+          name: lang === "zh" ? "开始比较" : "Compare",
+          exact: true,
+        })
+        .click();
+      await page.getByText(/展开相似内容|Show similar items/).click();
+      assert.equal(await page.locator(".row").count(), 4);
+      await page.evaluate(() => localStorage.clear());
+      await open("mixed");
+      const filters = page.locator(".timeline button");
+      const rows = page.locator("#feed .row");
+      await page.locator(".feedLine").first().hover();
+      const pin = page.locator(".feedLine button:has(.lucide-pin)").first();
+      await pin.click();
+      await filters.nth(3).click();
+      await pin.click();
+      assert.equal(await filters.first().getAttribute("aria-pressed"), "true");
+      await filters.nth(2).press("Enter");
+      assert.equal(await rows.count(), 1);
+      assert.equal(
+        await rows
+          .locator(".tweet")
+          .evaluate((el) => getComputedStyle(el).display),
+        "block",
+      );
+      await rows.getByText("Short update").click();
+      await filters.nth(1).click();
+      await rows.locator("h3").dblclick();
+      await page.locator("main.focus").waitFor();
+      await page.keyboard.press("/");
+      await page.locator("#find").waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("main.focus").waitFor();
+      await page.keyboard.press("Escape");
+      await filters.first().click();
+      await page.locator("#feed [role=status]").waitFor();
+      assert.equal(await rows.count(), 2);
+      await rows.first().click({ button: "right" });
+      await page.getByText(/回顾作者观点|Trace this author/).click();
+      await page.waitForFunction(() =>
+        window.calls.some(
+          (s) =>
+            s.includes("feeds_search") &&
+            s.includes("Example") &&
+            s.includes("feeds_read"),
+        ),
+      );
+      await page.locator(".feedLine").last().click();
+      await page
+        .getByText(/重新登录 · 管理订阅|Sign in again · Manage feed/)
+        .click();
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByText(/核对并合并|Review accounts/).click();
+      assert.equal(await page.locator("form input:checked").count(), 1);
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator(".feedLine").count(), 2);
+      await page.locator("aside .nav").first().click();
+      await page.setViewportSize({ width: 390, height: 680 });
+      await page.locator("main").press("Escape");
+      await filters.nth(2).click();
+      await rows.getByText("Short update").waitFor();
+      await page.close();
+    }
+  },
+);
+
+test(
+  "saved lists refresh only their sources and search preserves the reading position",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles } = await build({
+      entryPoints: ["test/fixtures/reader.tsx"],
+      jsx: "automatic",
+      loader: { ".css": "text" },
+      bundle: true,
+      write: false,
+    });
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 650 },
+    });
+    page.setDefaultTimeout(2500);
+    await servePhotoFixture(page);
+    await page.goto("http://localhost:9123/?mixed");
+    await page.evaluate(() =>
+      localStorage.setItem("dsh-feeds.later", JSON.stringify(["a"])),
+    );
+    await page.addScriptTag({ content: outputFiles[0].text });
+    const nav = page.locator("#nav .nav");
+    await nav.nth(2).click();
+    await page.locator("#feed .rowSave.saved").waitFor();
+    const refresh = async () => {
+      await page.evaluate(() => (window.calls.length = 0));
+      await page.locator("main").press("r");
+      return page.evaluate(() => window.calls.slice());
+    };
+    const later = await refresh();
+    await page.locator("#feed .rowFavorite").click();
+    await nav.nth(3).click();
+    const starred = await refresh();
+    await page.locator("#feed .rowFavorite").click();
+    const empty = await refresh();
+    await nav.nth(1).click();
+    const all = await refresh();
+    const reader = page.locator("#reader");
+    await page.locator("#reader .paragraph").first().waitFor();
+    await reader.evaluate((el) => (el.scrollTop = 440));
+    await page.waitForTimeout(100);
+    await page.locator("main").press("/");
+    const find = page.locator("#find");
+    await find.fill("paragraph");
+    await find.press("Enter");
+    await page.locator("#reader .found").waitFor();
+    const opened = await page.locator("#reader .found").count();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(150);
+    const top = await reader.evaluate((el) => el.scrollTop);
+    await reader.hover();
+    await page.mouse.wheel(0, -130);
+    await page.waitForTimeout(100);
+    await page.locator("main").press("/");
+    await find.fill("文章");
+    await page.waitForTimeout(300);
+    await find.press("Escape");
+    await page.waitForTimeout(150);
+    const dismissed = await reader.evaluate((el) => el.scrollTop);
+    assert.equal(dismissed, 310);
+    await page.locator("main").press("/");
+    await find.fill("slow");
+    await find.press("Enter");
+    await find.fill("missing");
+    await page.getByText("当前列表未找到匹配内容").waitFor();
+    await find.fill("文章");
+    await page.evaluate(() => (window.requests.length = 0));
+    await page.waitForTimeout(1050);
+    assert.equal(await page.evaluate(() => window.requests.length), 0);
+    assert.equal(await page.locator("#reader .found").count(), 0);
+    await find.press("Escape");
+    await page.getByRole("button", { name: "列表操作" }).click();
+    await page.getByRole("menuitem", { name: "切换详情栏" }).click();
+    await page.locator("main.hideR").waitFor();
+    await page.locator("main").press("/");
+    await find.fill("paragraph");
+    await find.press("Enter");
+    await page.locator("#reader .found").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("main.hideR").waitFor();
+    await page.setViewportSize({ width: 390, height: 680 });
+    await page.locator("main").press("Escape");
+    await page.locator("main").press("/");
+    await find.fill("paragraph");
+    await find.press("Enter");
+    await page.locator("#reader .found").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("main.mobileList").waitFor();
+    await page.locator("#feed .row").first().click();
+    await page.locator("main").press("/");
+    await find.waitFor();
+    await find.press("Escape");
+    await page.locator("#reader").waitFor();
+    await page.setViewportSize({ width: 1280, height: 650 });
+    await page.locator("main").press("/");
+    await find.fill("paragraph");
+    await find.press("Enter");
+    await page.locator("#reader .found").waitFor();
+    await page.evaluate(() => {
+      window.state.revision = "still-matches";
+      window.state.posts[1].excerpt = "paragraph";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.locator("#feed .row").nth(1).waitFor();
+    await page.locator("#reader .found").waitFor();
+    await page.evaluate(() => {
+      window.state.revision = "replaced";
+      window.state.posts[1].excerpt = "Short update";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.getByText("正在搜索本地正文…").waitFor();
+    assert.equal(await page.locator("#feed mark").count(), 0);
+    await page.getByText("当前列表未找到匹配内容").waitFor();
+    assert.deepEqual(
+      { later, starred, empty, all, opened, top },
+      {
+        later: ["abc"],
+        starred: ["abc"],
+        empty: [],
+        all: ["abc,second"],
+        opened: 1,
+        top: 440,
+      },
+    );
   },
 );

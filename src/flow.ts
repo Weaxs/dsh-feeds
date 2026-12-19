@@ -125,6 +125,8 @@ export function filterPosts<
     title: string;
     social?: boolean;
     excerpt?: string;
+    bodyHash?: string;
+    minutes?: number;
   },
 >(posts: T[], dedupe: boolean): (T & { related?: T[] })[] {
   if (!dedupe) return posts;
@@ -136,7 +138,12 @@ export function filterPosts<
         .toLowerCase()
         .replace(/[\p{P}\s]/gu, "");
     const similar = title.length >= 18 ? title : null;
-    let first = found.get(key) || (similar && found.get(similar));
+    const body =
+      p.bodyHash && p.minutes && p.minutes > 0 ? "body:" + p.bodyHash : null;
+    let first =
+      found.get(key) ||
+      (similar && found.get(similar)) ||
+      (body && found.get(body));
     if (first) {
       first.related.push(p);
       continue;
@@ -144,6 +151,7 @@ export function filterPosts<
     first = { ...p, related: [] };
     found.set(key, first);
     if (similar) found.set(similar, first);
+    if (body) found.set(body, first);
     result.push(first);
   }
   return result;
@@ -188,4 +196,55 @@ export function health(f: Feed, now = Date.now()) {
   if (f.error) return "failed";
   if (f.updated && now - f.updated > 7 * 86400000) return "stale";
   return "";
+}
+
+export function foldTimeline(
+  items: Article[],
+  groups: string[][],
+  author: ((id: string) => string) | undefined,
+  today: number,
+  expanded: string[],
+  selected: string,
+) {
+  const peers = new Set(groups.flat());
+  const folded = new Map<string, { count: number; similar: boolean }>();
+  const hidden = new Set<string>();
+  if (!author && !groups.length) return { list: items, folded };
+  function fold(ids: string[], similar: boolean) {
+    if (ids.length < 2 || ids.slice(1).includes(selected)) return;
+    folded.set(ids[0], { count: ids.length - 1, similar });
+    if (!expanded.includes(ids[0]))
+      for (const id of ids.slice(1)) hidden.add(id);
+  }
+  if (groups.length) {
+    const order = new Map(items.map((p, i) => [p.id, i]));
+    for (const ids of groups)
+      fold(
+        ids
+          .filter((id) => order.has(id))
+          .sort((a, b) => order.get(a)! - order.get(b)!),
+        true,
+      );
+  }
+  if (author) {
+    for (let i = 0; i < items.length;) {
+      const first = items[i++];
+      if (!first.social || peers.has(first.id)) continue;
+      const ids = [first.id];
+      while (i < items.length) {
+        const p = items[i];
+        if (
+          !p.social ||
+          peers.has(p.id) ||
+          author(p.feed) !== author(first.feed) ||
+          p.date >= today !== first.date >= today
+        )
+          break;
+        ids.push(p.id);
+        i++;
+      }
+      if (ids.length >= 3) fold(ids, false);
+    }
+  }
+  return { list: items.filter((p) => !hidden.has(p.id)), folded };
 }

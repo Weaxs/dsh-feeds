@@ -111,12 +111,25 @@ export async function apply(ctx: ClientContext) {
     );
   });
 }
+// Earlier DSH layouts expose the active palette on the document.
+function useDocumentTheme() {
+  return useSyncExternalStore(
+    (notify) => {
+      const observer = new MutationObserver(notify);
+      observer.observe(document.body, {
+        attributeFilter: ["data-ds-dark-theme"],
+      });
+      return () => observer.disconnect();
+    },
+    () => (document.body.hasAttribute("data-ds-dark-theme") ? "dark" : "light"),
+  );
+}
 function Panel({
-  useTheme,
+  useTheme = useDocumentTheme,
   api,
   locale,
 }: {
-  useTheme: (
+  useTheme?: (
     select: (s: { active: { colorScheme: string } }) => string,
   ) => string;
   api: ReaderApi;
