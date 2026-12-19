@@ -99,7 +99,7 @@ export type AuthorGroup = { name: string; ids: string[] };
 export type ReaderApi = Pick<
   import("./host.ts").default,
   (typeof import("./common.ts").methods)[number]
-> & { ask(prompt: string): void };
+> & { ask(prompt: string): void; openPlugin(): boolean };
 export type TranslateJob = {
   id: string;
   live: () => boolean;

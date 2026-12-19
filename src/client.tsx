@@ -21,6 +21,7 @@ type ClientContext = {
   };
   effect(fn: () => () => void, name: string): void;
   inject(dependencies: string[], fn: (scope: ClientContext) => void): void;
+  get(key: "pluginNavigation"): { openBundle(name: string): void } | undefined;
   get(key: "uiWorkspace"): {
     startSession(
       id: undefined,
@@ -82,6 +83,16 @@ export async function apply(ctx: ClientContext) {
         },
       ]),
     ) as unknown as ReaderApi;
+    api.openPlugin = () => {
+      try {
+        const navigation = scope.get("pluginNavigation");
+        if (!navigation?.openBundle) return false;
+        navigation.openBundle(pkg);
+        return true;
+      } catch {
+        return false;
+      }
+    };
     api.ask = (prompt) =>
       scope
         .get("uiWorkspace")

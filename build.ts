@@ -74,6 +74,7 @@ await build({
   ...shared,
   entryPoints: ["src/host.ts"],
   platform: "node",
+  define: { __FEEDS_VERSION__: JSON.stringify(version) },
   format: "esm",
   target: "node24",
   outfile: "dist/" + host,

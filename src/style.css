@@ -1607,3 +1607,55 @@ header :is(button, input, select, a, [role="button"]),
   box-shadow: -3px 0 #d3a327;
   padding-inline: 8px;
 }
+
+aside header:has(.updateNotice) .brand {
+  display: none;
+}
+aside header:has(.updateNotice) {
+  container-type: inline-size;
+  gap: 1px;
+  padding-inline: 6px;
+}
+aside header:has(.updateNotice) b {
+  flex: none;
+  font-size: 16px;
+  letter-spacing: 0;
+}
+aside .updateNotice {
+  margin-left: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: light-dark(white, #26282e);
+  color: var(--dim);
+  font-size: 12px;
+  text-decoration: none;
+}
+.updateNotice strong {
+  color: light-dark(#b95a00, #ffb45e);
+  font-weight: 600;
+}
+.updateNotice:hover {
+  border-color: currentColor;
+}
+@container (max-width: 224px) {
+  aside header:has(.updateNotice) .icon {
+    width: 23px;
+  }
+  aside .updateNotice {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+  .updateNotice[lang="en"] span {
+    display: none;
+  }
+}
+@container (max-width: 183px) {
+  .updateNotice span {
+    display: none;
+  }
+}

@@ -86,6 +86,12 @@ if (location.search.includes("fresh")) {
 window.marks = [];
 window.requests = [];
 const api: Partial<ReaderApi> = {
+  availableUpdate: async () =>
+    location.search.includes("upgrade") ? "0.1.10" : null,
+  openPlugin: () => {
+    window.calls.push("openPlugin");
+    return true;
+  },
   similar: async ({ ids }) => {
     window.calls.push("similar");
     return [ids.slice(0, 2)];

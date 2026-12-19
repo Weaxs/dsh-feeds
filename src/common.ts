@@ -235,7 +235,9 @@ export function weiboPhoto(url: string) {
     /^https:\/\/[a-z0-9.-]+\.sinaimg\.cn\//i.test(url) && webUrl(url) === url
   );
 }
+export const updateInterval = 60 * 60 * 1000;
 export const methods = [
+  "availableUpdate",
   "findAuthors",
   "similar",
   "weiboImage",
@@ -262,6 +264,7 @@ export const methods = [
   "exportFeeds",
 ] as const;
 export const noRequest = new Set<(typeof methods)[number]>([
+  "availableUpdate",
   "models",
   "loginOpen",
   "exportFeeds",
