@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { xFeed, XReader, weiboIcon } from "../src/x.ts";
+import { xFeed, XReader, weiboIcon, isWeiboAvatar } from "../src/x.ts";
 import { address } from "../src/common.ts";
 import { readOPML, exportOPML } from "../src/feed.ts";
 test("Browser X subscriptions stay on x.com and survive OPML", () => {
@@ -44,6 +44,16 @@ test("browser route rejects arbitrary URLs before launching", async () => {
   const x = new XReader("");
   await assert.rejects(x.read("https://example.com/user"));
   await assert.rejects(x.read("https://x.com/demo"), /关闭窗口/);
+});
+test("Weibo accepts both avatar hosts and excludes unrelated images", () => {
+  for (const host of ["tva1.sinaimg.cn", "tvax3.sinaimg.cn"])
+    assert.ok(isWeiboAvatar(new URL(`https://${host}/avatar.jpg`)));
+  for (const url of [
+    "http://tva1.sinaimg.cn/",
+    "https://wx1.sinaimg.cn/",
+    "https://tva1.sinaimg.cn.example.org/",
+  ])
+    assert.ok(!isWeiboAvatar(new URL(url)));
 });
 test("Weibo keeps a local image only for valid image signatures", async () => {
   const response = (bytes: Buffer) => ({ body: async () => bytes });
