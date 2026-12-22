@@ -77,7 +77,10 @@ export type Library = {
   revision?: string;
   ruleScope?: string;
 };
+export type TranslationLine =
+  string | { error: string; retryGroup?: string; refused?: boolean };
 export type TranslationRequest = {
+  partial?: boolean;
   id: string;
   full?: boolean;
   part?: number;
@@ -103,8 +106,7 @@ export type ReaderApi = Pick<
 export type TranslateJob = {
   id: string;
   live: () => boolean;
-  success: (v: string[]) => void;
-  fail: (e: string) => void;
+  complete: (lines: string[], error?: string) => void;
 };
 export type ReaderActions = {
   api: ReaderApi;

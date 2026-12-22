@@ -79,7 +79,13 @@ import {
   translationParts,
   prose,
 } from "./reading.ts";
-import { defaultPreferences, needs, targets, updateInterval } from "./common.ts";
+import {
+  defaultPreferences,
+  needs,
+  targets,
+  updateInterval,
+} from "./common.ts";
+import { translateVisible } from "./translation.ts";
 import { Form } from "./forms.tsx";
 const colors = [
   "#386bd1",
@@ -267,6 +273,8 @@ function Row({
     p.title,
     prefs.auto,
     prefs.list,
+    prefs.model?.provider,
+    prefs.model?.model,
     prefs.skip,
     prefs.target,
     prefs.cache,
@@ -291,12 +299,11 @@ function Row({
           queue({
             id: p.id,
             live: () => visible && !document.hidden && !done,
-            success: (v) => {
+            complete: (v, error) => {
               done = true;
-              E("");
+              E(error ?? "");
               T(v);
             },
-            fail: E,
           }),
         750,
       );
@@ -323,6 +330,8 @@ function Row({
     p.title,
     prefs.auto,
     prefs.list,
+    prefs.model?.provider,
+    prefs.model?.model,
     prefs.skip,
     prefs.target,
     prefs.cache,
@@ -594,15 +603,21 @@ function Detail({
         : [],
     [data, prefs.skip, prefs.target],
   );
-  const [visible, busy] = useVisibleTranslation(
-    api,
-    root,
-    data,
-    parts,
-    show,
-    prefs,
-    E,
-  );
+  const [visible, busy, translationErrors, retryTranslation] =
+    useVisibleTranslation(api, root, data, parts, show, prefs);
+  function translationError(index: number) {
+    const message = translationErrors[index];
+    return (
+      message && (
+        <p className="error">
+          {errorText(message)}{" "}
+          <button className="link" onClick={() => retryTranslation(index)}>
+            {t("重试")}
+          </button>
+        </p>
+      )
+    );
+  }
   const images = blocks.flatMap((b) => (b.image ? [b.image] : []));
   function photoRun(i: number) {
     if (blocks[i - 1]?.image) return null;
@@ -669,6 +684,7 @@ function Detail({
               original={p.title}
               lang={prefs.target}
             />
+            {translationError(0)}
           </div>
         </>
       )}
@@ -816,6 +832,7 @@ function Detail({
                   original={b.text}
                   lang={prefs.target}
                 />
+                {translationError(i + 1)}
               </div>
             ),
           )}
@@ -1074,13 +1091,10 @@ export function Reader({ api }: { api: ReaderApi }) {
       const j = tasks.current.shift()!;
       if (!j.live()) continue;
       running.current++;
-      api
-        .translatePost({ id: j.id, full: false })
-        .then((v) => {
-          if (j.live()) j.success(v);
-        })
-        .catch((e) => {
-          if (j.live()) j.fail(messageOf(e));
+      translateVisible(api, { id: j.id, full: false }, j.live)
+        .then(({ lines, errors }) => {
+          if (!j.live()) return;
+          j.complete(lines, errors.find(Boolean));
         })
         .finally(() => {
           running.current--;

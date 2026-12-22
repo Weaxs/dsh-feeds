@@ -499,6 +499,54 @@ test(
 );
 
 test(
+  "a refused passage leaves other translations visible and retry targets one paragraph",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles } = await build({
+      entryPoints: ["test/fixtures/reader.tsx"],
+      jsx: "automatic",
+      loader: { ".css": "text" },
+      bundle: true,
+      write: false,
+    });
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    for (const lang of ["zh", "en"]) {
+      const page = await browser.newPage({
+        viewport: { width: 1060, height: 900 },
+      });
+      page.setDefaultTimeout(6000);
+      await servePhotoFixture(page);
+      await page.goto("http://localhost:9123/?listTranslation&refusal&" + lang);
+      await page.addScriptTag({ content: outputFiles[0].text });
+      await page.locator("#feed .row h3").getByText("翻译").first().waitFor();
+      const failed = page.locator('.paragraph[data-block="1"] .error');
+      await failed.waitFor();
+      assert.match(
+        await failed.innerText(),
+        lang === "en" ? /declined/ : /模型拒绝/,
+      );
+      await page.locator('.paragraph[data-block="2"] .translation').waitFor();
+      const retry = failed.locator("button");
+      await retry.press("Enter");
+      await failed.waitFor();
+      assert.deepEqual(
+        await page.evaluate(() => window.requests.at(-1)?.offsets),
+        [2],
+      );
+      await page
+        .locator('.paragraph[data-block="34"]')
+        .scrollIntoViewIfNeeded();
+      await page.locator('.paragraph[data-block="31"] .translation').waitFor();
+      await page.close();
+    }
+  },
+);
+
+test(
   "the visible list skips read rows until explicitly opened",
   { skip: !process.env.FEEDS_TEST_CHROME },
   async (t) => {

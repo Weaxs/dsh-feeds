@@ -74,6 +74,8 @@ Click the translation icon above a post, or select just the sentence you’re st
 
 <img src="https://raw.githubusercontent.com/Weaxs/dsh-feeds/main/docs/images/translation.png" alt="English paragraphs followed by their Chinese translations in the reader" width="520">
 
+If the model refuses a batch, Feeds tries smaller groups to isolate the affected text. This can incur additional model charges. Other titles, previews, and paragraphs can still translate. A failed passage keeps its original text and has its own **Retry** button in the article.
+
 **New libraries ask before translating automatically.** Choose body only, list and body, or manual translation when foreign text appears. Existing libraries keep their settings. With automatic translation enabled, visible foreign-language paragraphs and the titles and previews of unread posts or posts you open go to your selected model, which may charge for usage. Feeds starts with the DSH default model and Simplified Chinese. Turn off list translation if you only want to translate posts you open. Turn off automatic translation entirely to translate on demand. Language detection runs locally and can misidentify short phrases. Select the original text and choose **Translate** to bypass the language check.
 
 You can also select a passage and ask DeepSeek about it. Feeds appends the passage to a chat draft. You decide when to send it. Select text for **Explain** or **Fact-check**, or choose **One-minute summary** from the article menu. From **Article actions**, **Trace this author’s views** and **Compare other authors** draft questions asking DeepSeek to search your library and cite sources. Coverage depends on saved posts and the tools available in your chat.

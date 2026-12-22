@@ -187,6 +187,7 @@ export function Selection({
             ? "Restart DSH to enable selection translation"
             : "请重启 DSH 启用划词翻译",
         );
+      if (typeof lines[0] !== "string") throw Error(lines[0].error);
       result = lines[0] || selected.text;
     } catch (e) {
       result = errorText(messageOf(e));

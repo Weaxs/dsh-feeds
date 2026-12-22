@@ -186,6 +186,9 @@ export const english: Record<string, string> = {
   无效目标语言: "Invalid target language",
   "请检查 RSSHub 实例地址": "Check the RSSHub instance URL",
   "请先在 DSH 设置默认模型": "Set a default model in DSH first",
+  模型拒绝处理这段内容: "The model declined to process this passage.",
+  "模型请求超时，请重试": "Model request timed out. Try again.",
+  模型请求已中止: "Model request was canceled.",
   "模型调用失败，请检查模型配置或重试":
     "Model request failed. Check your model settings or retry.",
   "模型译文格式有误，请重试或切换模型":
