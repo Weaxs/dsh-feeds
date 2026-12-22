@@ -288,11 +288,7 @@ export class XReader {
         if (kind === "weiboBrowser")
           page.on("response", (response) => {
             const u = new URL(response.url());
-            if (
-              u.protocol === "https:" &&
-              /^tvax\d+\.sinaimg\.cn$/.test(u.hostname) &&
-              response.ok()
-            )
+            if (isWeiboAvatar(u) && response.ok())
               avatars.set(u.href, response);
           });
         await page.goto(url, {
@@ -365,6 +361,10 @@ export class XReader {
       if (ctx !== this.shared) await ctx.close();
     }
   }
+}
+
+export function isWeiboAvatar(url: URL) {
+  return url.protocol === "https:" && /^tvax?\d+\.sinaimg\.cn$/.test(url.hostname);
 }
 
 export async function weiboIcon(response?: { body(): Promise<Buffer> }) {
