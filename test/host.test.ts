@@ -2,6 +2,7 @@ import { registerHooks } from "node:module";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { rmSync } from "node:fs";
+import { translateVisible } from "../src/translation.ts";
 import { home } from "./fixtures/dsh.ts";
 const fake = new URL("./fixtures/dsh.ts", import.meta.url).href;
 const hook = registerHooks({
@@ -23,12 +24,18 @@ type Tool = {
   };
 };
 const renders: Record<string, Tool["output"]["render"]> = {};
+const llm = {
+  async *stream(): AsyncGenerator<unknown> {
+    throw Error("Unexpected model request");
+  },
+};
 function testService(ctx: {
   effect: (start: () => () => void) => void;
   tools: { register: (tool: Tool) => void };
 }) {
   return new Feeds({
     get: () => undefined,
+    llm,
     ...ctx,
   } as unknown as import("@deepseek-ai/cordis").Context);
 }
@@ -104,7 +111,11 @@ test("agent full text search and batch reading", async () => {
     "Headline",
   );
 });
-test("filter opt-in, cache, rule change and invalid output", async () => {
+test("filter opt-in, cache, rule change and invalid output", async (t) => {
+  const original = host.generate;
+  t.after(() => {
+    host.generate = original;
+  });
   const req = { ids: ["id1", "id2"] };
   assert.deepEqual(await host.classify(req), {});
   host.store.prefs = {
@@ -740,4 +751,127 @@ test("reader searches local passages and ignores obsolete full text and link met
     false,
   );
   assert.deepEqual(await host.searchBody({ query: "Café" }), []);
+});
+test("refusal is distinct from cancellation, timeout and authentication failure", async (t) => {
+  let code = "CONTENT_REFUSED";
+  t.mock.method(llm, "stream", async function* () {
+    yield {
+      type: "finish",
+      reason: {
+        kind: code === "ABORTED" ? "aborted" : "error",
+        failure: { code, message: "provider details" },
+      },
+    };
+  });
+  await assert.rejects(host.translatePost({ id: "id1" }), /模型拒绝/);
+  code = "TIMEOUT";
+  await assert.rejects(host.translatePost({ id: "id1" }), /超时/);
+  code = "ABORTED";
+  await assert.rejects(host.translatePost({ id: "id1" }), /已中止/);
+  code = "AUTH";
+  await assert.rejects(host.translatePost({ id: "id1" }), /模型调用失败/);
+});
+test("a cached title survives a refused excerpt without resending it", async (t) => {
+  const stream = t.mock.method(llm, "stream", refusedStream);
+  const run = t.mock.method(host, "runTranslation", async (lines: string[]) =>
+    lines.map((x) => "译" + x),
+  );
+  await host.translatePost({ id: "id1", full: true, offsets: [0] });
+  run.mock.restore();
+  assert.deepEqual(
+    await translateVisible(host, { id: "id1" }, () => true).then(
+      (r) => r.lines,
+    ),
+    ["译Headline", ""],
+  );
+  assert.equal(stream.mock.callCount(), 1);
+});
+async function* refusedStream() {
+  yield {
+    type: "finish",
+    reason: {
+      kind: "error",
+      failure: { code: "CONTENT_REFUSED", message: "refused" },
+    },
+  };
+}
+test("concurrent list and body keep successes without cache after a refusal", async (t) => {
+  host.store.prefs = { ...host.store.prefs, cache: false };
+  const calls: string[][] = [];
+  const snippet = Promise.withResolvers<void>();
+  const generate = host.generate.bind(host);
+  t.mock.method(llm, "stream", refusedStream);
+  t.mock.method(
+    host,
+    "generate",
+    async (
+      route: Parameters<typeof host.generate>[0],
+      instruction: string,
+      lines: string[],
+    ) => {
+      calls.push(lines);
+      if (lines.includes("Snippet")) await snippet.promise;
+      return lines.some((x) => x.includes("detail"))
+        ? generate(route, instruction, lines)
+        : lines.map((x) => "译" + x);
+    },
+  );
+  const request = { id: "id1", partial: true };
+  const bodyPromise = translateVisible(
+    host,
+    { ...request, full: true, offsets: [0, 1] },
+    () => true,
+  );
+  const listPromise = translateVisible(host, request, () => true);
+  const body = await bodyPromise;
+  snippet.resolve();
+  const list = await listPromise;
+  assert.deepEqual(body.lines, ["译Headline", ""]);
+  assert.equal(body.errors[1], "模型拒绝处理这段内容");
+  assert.deepEqual(list.lines, ["译Headline", "译Snippet"]);
+  assert.equal(calls.flat().filter((x) => x === "Snippet").length, 1);
+  assert.equal(calls.length, 4);
+});
+test("a refused batch retries each distinct visible line once and stops when hidden", async (t) => {
+  const stream = t.mock.method(llm, "stream", refusedStream);
+  host.store.save(f, [
+    {
+      ...first,
+      body: ["Alpha", "Alpha", "Beta", "Gamma"].map((text) => ({ text })),
+    },
+  ]);
+  const req = { id: first.id, full: true, offsets: [1, 2, 3, 4] };
+  const result = await translateVisible(
+    host,
+    req,
+    () => stream.mock.callCount() < 2,
+  );
+  assert.equal(stream.mock.callCount(), 2);
+  assert.equal(result.errors[1], "模型拒绝处理这段内容");
+  assert.equal(result.errors[2], result.errors[1]);
+  assert.equal(result.lines[3], undefined);
+  assert.equal(result.lines[4], undefined);
+  stream.mock.resetCalls();
+  await translateVisible(host, req, () => true);
+  assert.equal(stream.mock.callCount(), 4);
+});
+test("model changes do not inherit a pending refusal from another route", async (t) => {
+  const run = t.mock.method(
+    host,
+    "runTranslation",
+    async (lines: string[], _target: string, model: { model: string }) => {
+      if (model.model === "test") throw Error("模型拒绝处理这段内容");
+      return lines.map(() => "译文");
+    },
+  );
+  const req = { id: first.id, full: true, offsets: [0], partial: true };
+  const previous = host.translatePost(req);
+  host.store.prefs = {
+    ...host.store.prefs,
+    model: { provider: "test", model: "other" },
+  };
+  const next = host.translatePost(req);
+  assert.deepEqual((await previous)[0], { error: "模型拒绝处理这段内容" });
+  assert.equal((await next)[0], "译文");
+  assert.equal(run.mock.callCount(), 2);
 });

@@ -8,6 +8,7 @@ import type {
 } from "./types.ts";
 import { useEffect, useState, useRef } from "react";
 import { weiboPhoto } from "./common.ts";
+import { translateVisible } from "./translation.ts";
 import { links } from "./reading.ts";
 import { useCopy, messageOf } from "./i18n.ts";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -358,13 +359,15 @@ export function useVisibleTranslation(
   parts: { lines: string[]; start: number }[],
   show: boolean,
   prefs: Partial<Preferences>,
-  onError: (message: string) => void,
 ) {
   const [lines, setLines] = useState<string[]>([]);
+  const [errors, setErrors] = useState<string[]>([]);
+  const retry = useRef<(i: number) => void>(() => {});
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     setBusy(false);
     setLines([]);
+    setErrors([]);
     if (!data || !show) return;
     const page = root.current;
     if (!page) return;
@@ -372,7 +375,14 @@ export function useVisibleTranslation(
       running = false,
       timer: ReturnType<typeof setTimeout>;
     const visible = new Set(),
-      translated: string[] = [];
+      translated: string[] = [],
+      failures: string[] = [];
+    retry.current = (i) => {
+      delete translated[i];
+      delete failures[i];
+      setErrors(failures.slice());
+      schedule();
+    };
     function schedule() {
       clearTimeout(timer);
       if (!document.hidden && !stopped && visible.size)
@@ -400,25 +410,25 @@ export function useVisibleTranslation(
       running = true;
       setBusy(true);
       try {
-        const result = await api.translatePost({
-          id: data.id,
-          full: true,
-          part: index,
-          offsets,
-          bodyHash: data.bodyHash,
-        });
+        const result = await translateVisible(
+          api,
+          {
+            id: data.id,
+            full: true,
+            part: index,
+            bodyHash: data.bodyHash,
+            offsets,
+          },
+          (i) => !stopped && !document.hidden && visible.has(part.start + i),
+        );
         if (stopped) return;
-        for (const i of offsets) translated[part.start + i] = result[i];
-        setLines(translated.slice());
-        schedule();
-      } catch (e) {
-        if (!stopped) {
-          onError(messageOf(e));
-          visible.clear();
-          observer.disconnect();
-          document.removeEventListener("visibilitychange", schedule);
-          clearTimeout(timer);
+        for (const i of offsets) {
+          translated[part.start + i] = result.lines[i];
+          failures[part.start + i] = result.errors[i];
         }
+        setLines(translated.slice());
+        setErrors(failures.slice());
+        schedule();
       } finally {
         running = false;
         if (!stopped) setBusy(false);
@@ -446,6 +456,20 @@ export function useVisibleTranslation(
       observer.disconnect();
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [data, parts, show, prefs.target, prefs.cache, root, onError]);
-  return [show ? lines : null, busy] as const;
+  }, [
+    data,
+    parts,
+    show,
+    prefs.target,
+    prefs.cache,
+    root,
+    prefs.model?.provider,
+    prefs.model?.model,
+  ]);
+  return [
+    show ? lines : null,
+    busy,
+    show ? errors : [],
+    (i: number) => retry.current(i),
+  ] as const;
 }

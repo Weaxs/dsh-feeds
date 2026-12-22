@@ -6,6 +6,7 @@ import type {
   ParsedFeed,
   Feed,
   TranslationRequest,
+  TranslationLine,
   Preferences,
   RefreshRequest,
   RefreshReport,
@@ -39,6 +40,9 @@ import { translationParts } from "./reading.ts";
 import { download, downloadWeiboImage } from "./net.ts";
 import { XReader } from "./x.ts";
 import { Store } from "./store.ts";
+class ContentRefused extends Error {
+  retryGroup?: string;
+}
 declare const __FEEDS_VERSION__: string;
 const checkUpdate = updateCheck(
   typeof __FEEDS_VERSION__ === "string" ? __FEEDS_VERSION__ : "0.0.0-dev.local",
@@ -788,7 +792,7 @@ export default class Feeds extends TypertRemoteService {
     };
     return true;
   }
-  async translatePost(request: TranslationRequest): Promise<string[]> {
+  async translatePost(request: TranslationRequest): Promise<TranslationLine[]> {
     const { id, full } = request;
     const { model, target, skip: skipSameLanguage, cache } = this.store.prefs;
     const skip = skipSameLanguage && request.selection === undefined;
@@ -815,7 +819,7 @@ export default class Feeds extends TypertRemoteService {
         ? translationParts(item)[request.part ?? 0]?.lines
         : [item.social ? "" : item.title, item.excerpt];
     if (!lines) throw Error("请重试");
-    if (full && request.offsets) {
+    if (!selection && request.offsets) {
       const wanted = new Set(request.offsets);
       lines.forEach((_, i) => {
         if (!wanted.has(i)) lines[i] = "";
@@ -863,13 +867,15 @@ export default class Feeds extends TypertRemoteService {
     // Packages before per-paragraph caching stored complete batches.
     const old = read(lines);
     if (old) return JSON.parse(old.result as string);
-    const missing = new Map();
+    const pendingKey = (key: string) =>
+      JSON.stringify([key, route?.provider, route?.model]);
+    const missing = new Map<string, string>();
     const results = lines.map((line) => {
       if (!line || (skip && !needs(line, target))) return line;
       const key = keyFor([line]);
       const saved = read([line]);
       if (saved) return JSON.parse(saved.result as string)[0];
-      const active = this.pending.get(key);
+      const active = this.pending.get(pendingKey(key));
       if (active) return active;
       missing.set(key, line);
       return null;
@@ -894,12 +900,33 @@ export default class Feeds extends TypertRemoteService {
                 .run(key, JSON.stringify([value]), id);
             return value;
           })
-          .finally(() => this.pending.delete(key));
-        this.pending.set(key, task);
+          .catch((e: unknown) => {
+            if (!(e instanceof ContentRefused) || missing.size === 1) throw e;
+            const refused = new ContentRefused(e.message);
+            refused.retryGroup = crypto.randomUUID();
+            throw refused;
+          })
+          .finally(() => this.pending.delete(pendingKey(key)));
+        this.pending.set(pendingKey(key), task);
       });
     }
     return Promise.all(
-      results.map((value, i) => value ?? this.pending.get(keyFor([lines[i]]))),
+      results.map(async (value, i) => {
+        try {
+          return await (value ??
+            this.pending.get(pendingKey(keyFor([lines[i]])))!);
+        } catch (e) {
+          if (!request.partial || selection) throw e;
+          if (e instanceof ContentRefused) {
+            return {
+              error: e.message,
+              refused: true,
+              retryGroup: e.retryGroup,
+            };
+          }
+          return { error: errorText(e) };
+        }
+      }),
     );
   }
   async generate(
@@ -915,16 +942,29 @@ export default class Feeds extends TypertRemoteService {
         source: { kind: "user" },
       }),
     ];
+    const signal = AbortSignal.timeout(120000);
     for await (const c of this.ctx.llm.stream({
       ...route,
       messages,
-      signal: AbortSignal.timeout(120000),
+      signal,
     })) {
       if (c.type === "text-delta") text += c.text;
       if (c.type === "block-end" && c.block?.type === "text" && !text)
         text = c.block.text;
-      if (c.type === "finish" && ["error", "aborted"].includes(c.reason?.kind))
-        throw Error("模型调用失败，请检查模型配置或重试");
+      if (c.type !== "finish") continue;
+      const reason = c.reason;
+      if (reason.kind !== "error" && reason.kind !== "aborted") continue;
+      const failure = reason.failure;
+      if (signal.aborted || failure?.code === "TIMEOUT")
+        throw Error("模型请求超时，请重试");
+      if (reason.kind === "aborted") throw Error("模型请求已中止");
+      if (
+        failure?.code === "CONTENT_REFUSED" ||
+        (failure?.status === 400 &&
+          /content_filter|不安全或敏感内容/i.test(failure.message))
+      )
+        throw new ContentRefused("模型拒绝处理这段内容");
+      throw Error("模型调用失败，请检查模型配置或重试");
     }
     let values;
     try {

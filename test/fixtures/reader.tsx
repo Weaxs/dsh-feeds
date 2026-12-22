@@ -45,7 +45,7 @@ const state = (window.state = {
   },
 });
 if (location.search.includes("listTranslation")) {
-  state.prefs.body = false;
+  state.prefs.body = location.search.includes("refusal");
   state.posts = ["first", "read", "unread"].map((id) => ({
     ...article,
     id,
@@ -191,6 +191,14 @@ const api: Partial<ReaderApi> = {
   translatePost: async (req) => {
     if (!req.full) window.calls.push(req.id);
     window.requests.push({ part: req.part!, offsets: req.offsets! });
+    if (
+      location.search.includes("refusal") &&
+      !req.part &&
+      (!req.full || req.offsets?.includes(2))
+    )
+      return Array.from({ length: 32 }, (_, i) =>
+        i === (req.full ? 2 : 1) ? { error: "模型拒绝处理这段内容" } : "翻译",
+      );
     return Array(32).fill("翻译");
   },
 };
