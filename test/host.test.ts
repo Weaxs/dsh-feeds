@@ -25,7 +25,7 @@ type Tool = {
 };
 const renders: Record<string, Tool["output"]["render"]> = {};
 const llm = {
-  async *stream(): AsyncGenerator<unknown> {
+  stream(): AsyncGenerator<unknown> {
     throw Error("Unexpected model request");
   },
 };
