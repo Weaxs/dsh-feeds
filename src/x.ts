@@ -284,7 +284,7 @@ export class XReader {
     try {
       const page = ctx.pages()[0] || (await ctx.newPage());
       if (kind !== "xBrowser") {
-        const avatars = new Map();
+        const avatars = new Map<string, import("playwright-core").Response>();
         if (kind === "weiboBrowser")
           page.on("response", (response) => {
             const u = new URL(response.url());
@@ -296,8 +296,17 @@ export class XReader {
           timeout: 20000,
         });
         const feed = await readSocial(page, kind, url);
-        if (kind === "weiboBrowser")
-          feed.icon = await weiboIcon(avatars.get(feed.icon));
+        if (kind === "weiboBrowser") {
+          const icon = URL.parse(feed.icon ?? "");
+          let response = icon ? avatars.get(icon.href) : undefined;
+          if (!response && icon && isWeiboAvatar(icon))
+            response = await page
+              .waitForResponse((r) => r.url() === icon.href && r.ok(), {
+                timeout: 2000,
+              })
+              .catch(() => undefined);
+          feed.icon = await weiboIcon(response);
+        }
         return feed;
       }
       if (minimized && !this.shared) {
