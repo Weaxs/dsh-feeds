@@ -47,8 +47,8 @@ name upstream. Run one test loop per change.
 | --- | --- |
 | DSH integration | [Client](src/client.tsx) registers the UI. [Host](src/host.ts) owns remote methods, scheduling, model calls, and tools. Check both ends of a changed method. |
 | Reading and settings | [Reader](src/reader.tsx), [forms](src/forms.tsx), [widgets](src/widgets.tsx), [styles](src/style.css), and [localization](src/i18n.ts). Keep Chinese and English labels in sync. |
-| Subscriptions | [Discovery](src/discover.ts), [feed parsing and OPML](src/feed.ts), and [network requests](src/net.ts). Verify that preview, save, refresh, and reimport preserve the chosen source. |
-| Browser sources | [Login](src/login.ts), [browser and X](src/x.ts), and [social parsers](src/social.ts). Check interactive login, manual preview, and scheduled refresh separately. |
+| Subscriptions | [RSS provider](src/rss.ts), [discovery](src/discover.ts), [feed parsing and OPML](src/feed.ts), and [network requests](src/net.ts). Verify that preview, save, refresh, and reimport preserve the chosen source. |
+| Browser sources | [Login](src/login.ts), [browser provider](src/browser.ts), [site adapters](src/adapters/index.ts), and [shared profile parsing](src/social.ts). Check interactive login, manual preview, and scheduled refresh separately. |
 | State | [SQLite store](src/store.ts) and client preferences have different lifetimes. Test changes to identifiers, cache keys, or schemas against an existing library. |
 | Packaging | [Build](build.ts), [version rules](version.ts), [package checks](check-pack.ts), and [release workflow](.github/workflows/release.yml). Regenerate build output from source. |
 

@@ -11,6 +11,7 @@ import type {
   RefreshRequest,
   RefreshReport,
 } from "./types.ts";
+import { readRSS } from "./rss.ts";
 import { findFeed, siteIcon } from "./discover.ts";
 import { due, detect, sortKey } from "./flow.ts";
 import { TypertRemoteService, Remote } from "@deepseek-ai/dsh-typert-protocol";
@@ -28,17 +29,10 @@ import {
   webUrl,
   needs,
 } from "./common.ts";
-import {
-  extractArticle,
-  hash,
-  parseFeed,
-  parseJike,
-  readOPML,
-  exportOPML,
-} from "./feed.ts";
+import { extractArticle, hash, readOPML, exportOPML } from "./feed.ts";
 import { translationParts } from "./reading.ts";
 import { download, downloadWeiboImage } from "./net.ts";
-import { XReader } from "./x.ts";
+import { BrowserProvider } from "./browser.ts";
 import { Store } from "./store.ts";
 class ContentRefused extends Error {
   retryGroup?: string;
@@ -62,7 +56,7 @@ async function parallel<T>(items: T[], fn: (item: T) => Promise<void>) {
 export default class Feeds extends TypertRemoteService {
   static inject = ["llm", "agentDefaultModel", "tools"];
   readonly store: Store;
-  readonly x: XReader;
+  readonly browser: BrowserProvider;
   readonly refreshing: Map<string, ReturnType<Feeds["refreshOne"]>>;
   readonly pending: Map<string, Promise<string>>;
   readonly switches = new Map<
@@ -81,7 +75,7 @@ export default class Feeds extends TypertRemoteService {
     const dir = join(resolveDshHome(), "storages", "dsh-feeds");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.store = new Store(join(dir, "reader.sqlite"));
-    this.x = new XReader(join(dir, "x-chrome"));
+    this.browser = new BrowserProvider(join(dir, "x-chrome"));
     this.refreshing = new Map();
     this.flagRevision = 0;
     this.pending = new Map();
@@ -251,15 +245,15 @@ export default class Feeds extends TypertRemoteService {
       prefs,
     };
   }
-  async loginX(request: { kind: string }) {
-    return this.x.login(request.kind);
+  async loginX(request: { kind: string; manual?: boolean }) {
+    return this.browser.login(request.kind, request.manual);
   }
-  async loginOpen() {
-    return this.x.loginOpen();
+  async loginOpen(request: { id?: string }) {
+    return this.browser.pollLogin(request?.id);
   }
   private schedule<T>(kind: string, start: () => Promise<T>, refresh = false) {
     return Object.hasOwn(browserTypes, kind)
-      ? this.x.enqueue(start, refresh && kind === "xBrowser")
+      ? this.browser.enqueue(start, refresh && kind === "xBrowser")
       : start();
   }
   async weiboImage(request: { url: string }) {
@@ -274,23 +268,8 @@ export default class Feeds extends TypertRemoteService {
     strictHub = false,
   ): Promise<ParsedFeed> {
     if (Object.hasOwn(browserTypes, kind))
-      return this.x.read(url, kind, refresh);
-    try {
-      return parseFeed(
-        await download(url, kind === "rss" ? "" : this.store.prefs.hub),
-        url,
-        kind,
-        identityUrl,
-      );
-    } catch (error) {
-      if (strictHub) throw error;
-      const id =
-        kind === "jike" &&
-        url.match(/^https:\/\/rsshub\.app\/jike\/user\/([\w-]+)$/)?.[1];
-      if (!id) throw error;
-      const site = "https://m.okjike.com/users/" + id;
-      return parseJike(await download(site), identityUrl, id);
-    }
+      return this.browser.read(url, kind, refresh);
+    return readRSS(url, kind, this.store.prefs.hub, identityUrl, strictHub);
   }
   async previewHub(request: { id: string; hub: string }) {
     const { id, hub } = request;
@@ -377,18 +356,20 @@ export default class Feeds extends TypertRemoteService {
         ?.id;
     const known = existing();
     if (known) return { existing: known };
-    if (Object.hasOwn(browserTypes, kind) && this.x.loginOpen())
-      return { waiting: true };
     const archived = this.store
       .feeds(true)
       .find((f) => f.archived && (f.url === url || f.identityUrl === url));
     const identityUrl = archived?.identityUrl || undefined;
     let data;
     if (kind === "rss") ({ url, data } = await findFeed(url));
-    else
-      data = await this.schedule(kind, () =>
-        this.loadFeed(url, kind, false, identityUrl),
-      );
+    else {
+      data = await this.schedule(kind, async () => {
+        if (Object.hasOwn(browserTypes, kind) && this.browser.loginOpen())
+          return;
+        return this.loadFeed(url, kind, false, identityUrl);
+      });
+      if (!data) return { waiting: true };
+    }
     const added = existing();
     if (added) return { existing: added };
     this.previews.delete(url);
@@ -510,13 +491,13 @@ export default class Feeds extends TypertRemoteService {
   }
   async refreshOne(f: Feed, auto: boolean) {
     if (this.stopped) return;
+    if (Object.hasOwn(browserTypes, f.kind) && this.browser.loginOpen())
+      return auto
+        ? ("paused" as const)
+        : { error: f.name + " · 专用 Chrome 正在登录，请退出后再刷新。" };
     if (auto) {
       const { background, backgroundX } = this.store.prefs;
-      if (
-        !background ||
-        (f.kind === "xBrowser" && !backgroundX) ||
-        (Object.hasOwn(browserTypes, f.kind) && this.x.loginOpen())
-      )
+      if (!background || (f.kind === "xBrowser" && !backgroundX))
         return "paused" as const;
     }
     const db = this.store.db;

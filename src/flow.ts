@@ -31,6 +31,12 @@ export function detect(input: string, manual = "auto") {
       if (kind === "auto") kind = "xBrowser";
     }
   }
+  if (
+    kind === "auto" &&
+    u?.hostname === "qieman.com" &&
+    p === "/content/user-space"
+  )
+    kind = "qiemanBrowser";
   if (kind === "auto" && h === "instagram.com") kind = "instagramBrowser";
   if (kind === "auto") {
     kind = value.startsWith("rsshub://")
@@ -71,6 +77,7 @@ export function detect(input: string, manual = "auto") {
         instagram: "Instagram",
         xBrowser: "X",
         x: "X",
+        qiemanBrowser: "且慢",
         xhsBrowser: "小红书",
         weiboBrowser: "微博",
         zhihuBrowser: "知乎",

@@ -2,16 +2,18 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-const sites: Record<string, string> = {
-  instagramBrowser: "https://www.instagram.com/accounts/login/",
-  xBrowser: "https://x.com/i/flow/login",
+import type { BrowserKind } from "./common.ts";
+const sites: Record<BrowserKind, string> = {
+  instagramBrowser: "https://www.instagram.com/",
+  xBrowser: "https://x.com/home",
   zhihuBrowser: "https://www.zhihu.com/signin",
   weiboBrowser: "https://weibo.com/login.php",
+  qiemanBrowser: "https://qieman.com/content/community",
   xhsBrowser: "https://www.xiaohongshu.com/",
 };
 export function loginUrl(kind: string) {
   if (!Object.hasOwn(sites, kind)) throw Error("未知平台");
-  return sites[kind];
+  return sites[kind as BrowserKind];
 }
 // Login belongs to the user. Launch the installed browser without an automation connection.
 export async function openLogin(dir: string, kinds: string[]) {

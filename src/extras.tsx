@@ -15,6 +15,7 @@ export function platform(f: Pick<Feed, "kind">, en: boolean) {
         answers: en ? "Zhihu answers" : "知乎回答",
         posts: en ? "Zhihu articles" : "知乎文章",
         weiboBrowser: en ? "Weibo" : "微博",
+        qiemanBrowser: en ? "Qieman" : "且慢",
         xhsBrowser: en ? "Xiaohongshu" : "小红书",
         jike: en ? "Jike" : "即刻",
       } as Record<string, string>

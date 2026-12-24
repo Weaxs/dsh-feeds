@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { collectPosts, extractPosts, xFeed } from "../src/x.ts";
-import { visibleCards, cards } from "../src/social.ts";
+import { collectPosts, extractPosts, xFeed } from "../src/adapters/x.ts";
+import { profiles } from "../src/adapters/index.ts";
 test(
   "Chrome reads both X article layouts and extracts profile cards",
   { skip: !process.env.FEEDS_TEST_CHROME },
@@ -41,8 +41,8 @@ test(
         xhsBrowser: "note",
       })) {
         const [item] = await page
-          .locator(cards[kind])
-          .evaluateAll(visibleCards, kind);
+          .locator(profiles[kind].selector)
+          .evaluateAll(profiles[kind].extract);
         assert.equal(item.title || item.text, expected);
       }
     } finally {
@@ -84,16 +84,16 @@ test(
         };
       });
       const [answer] = await page
-        .locator(cards.zhihuBrowser)
-        .evaluateAll(visibleCards, "zhihuBrowser");
+        .locator(profiles.zhihuBrowser.selector)
+        .evaluateAll(profiles.zhihuBrowser.extract);
       assert.equal(
         answer.href,
         "https://www.zhihu.com/question/123/answer/456",
       );
       assert.equal(answer.date, "2026-01-03");
       const [note] = await page
-        .locator(cards.xhsBrowser)
-        .evaluateAll(visibleCards, "xhsBrowser");
+        .locator(profiles.xhsBrowser.selector)
+        .evaluateAll(profiles.xhsBrowser.extract);
       assert.equal(note.date, 1700000000123);
     } finally {
       await browser.close();
@@ -105,7 +105,7 @@ test(
   "Instagram profile grid preserves images and links while excluding foreign accounts",
   { skip: !process.env.FEEDS_TEST_CHROME },
   async (t) => {
-    const { readSocial } = await import("../src/social.ts");
+    const { readProfile } = await import("../src/social.ts");
     const browser = await chromium.launch({
       channel: "chrome",
       chromiumSandbox: true,
@@ -127,7 +127,7 @@ test(
         : r.abort(),
     );
     await page.goto(url);
-    const feed = await readSocial(page, "instagramBrowser", url);
+    const feed = await readProfile(page, url, profiles.instagramBrowser);
     assert.equal(feed.title, "@photo.diary");
     assert.equal(feed.items.length, 2);
     assert.equal(feed.items[0].image, "https://s.cdninstagram.com/1.jpg");
@@ -162,24 +162,28 @@ test(
 );
 
 test(
-  "queued X refreshes share one minimized Chrome and release the profile before other jobs",
+  "queued X refreshes try headless first and share one minimized fallback and release the profile before other jobs",
   { skip: !process.env.FEEDS_TEST_CHROME },
   async (t) => {
-    const { XReader } = await import("../src/x.ts");
+    const { BrowserProvider } = await import("../src/browser.ts");
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { join } = await import("node:path");
     const { tmpdir } = await import("node:os");
     const dir = mkdtempSync(join(tmpdir(), "feeds-batch-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const reader = new XReader(dir);
+    const reader = new BrowserProvider(dir);
     const launch = reader.launch.bind(reader);
     const calls = t.mock.method(chromium, "launchPersistentContext");
+    let status = 200;
     reader.launch = async (...args) => {
       const ctx = await launch(...args);
       await ctx.route("**/*", (route) =>
         route.fulfill({
+          status: args[0] ? status : 200,
           contentType: "text/html",
-          body: '<article data-testid="tweet"><a href="/test/status/123"><time datetime="2026-01-01">Jan</time></a><div data-testid="tweetText">Updated silently</div></article>',
+          body: args[0]
+            ? '<article><a href="/other/status/123">Other</a></article>'
+            : '<article data-testid="tweet"><a href="/test/status/123"><time datetime="2026-01-01">Jan</time></a><div data-testid="tweetText">Updated silently</div></article>',
         }),
       );
       return ctx;
@@ -194,13 +198,20 @@ test(
       refresh(),
       reader.enqueue(async () => {}, true),
     ]);
-    assert.equal(calls.mock.callCount(), 1);
-    assert.equal(calls.mock.calls[0].arguments[1]?.headless, false);
-    assert.deepEqual(calls.mock.calls[0].arguments[1]?.args, [
+    assert.equal(calls.mock.callCount(), 2);
+    assert.equal(calls.mock.calls[0].arguments[1]?.headless, true);
+    assert.equal(calls.mock.calls[1].arguments[1]?.headless, false);
+    assert.deepEqual(calls.mock.calls[1].arguments[1]?.args, [
       "--start-minimized",
     ]);
     assert.equal(results[0].items[0].excerpt, "Updated silently");
     assert.equal(results[1].items[0].excerpt, "Updated silently");
+    status = 403;
+    assert.equal((await refresh()).items.length, 1);
+    assert.equal(calls.mock.callCount(), 4);
+    status = 429;
+    await assert.rejects(refresh(), /限制/);
+    assert.equal(calls.mock.callCount(), 5);
     assert.equal(reader.loginOpen(), false);
   },
 );
@@ -209,7 +220,7 @@ test(
   "Weibo keeps the profile avatar when its response arrives after the posts",
   { skip: !process.env.FEEDS_TEST_CHROME },
   async (t) => {
-    const { XReader } = await import("../src/x.ts");
+    const { BrowserProvider } = await import("../src/browser.ts");
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const dir = mkdtempSync(tmpdir() + "/feeds-avatar-");
@@ -218,10 +229,11 @@ test(
     const icon = "https://tva4.sinaimg.cn/avatar.png";
     const png =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-    const reader = new XReader(dir);
+    const reader = new BrowserProvider(dir);
     const launch = reader.launch.bind(reader);
-    reader.launch = async () => {
-      const context = await launch(true);
+    reader.launch = async (...args) => {
+      assert.equal(args[0], true);
+      const context = await launch(...args);
       await context.route(url, (route) =>
         route.fulfill({
           contentType: "text/html",
@@ -238,7 +250,7 @@ test(
       });
       return context;
     };
-    const feed = await reader.read(url, "weiboBrowser");
+    const feed = await reader.read(url, "weiboBrowser", false);
     assert.equal(feed.icon, "data:image/png;base64," + png);
   },
 );
