@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { chromium } from "playwright-core";
 import { BrowserProvider } from "../src/browser.ts";
 import { browserTypes, manualLoginByDefault } from "../src/common.ts";
 import { loginUrl } from "../src/login.ts";
@@ -30,26 +31,23 @@ test(
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "feeds-login-"));
     const reader = new BrowserProvider(dir);
-    const launch = reader.launch.bind(reader);
-    let active: import("playwright-core").BrowserContext | undefined;
-    t.after(async () => {
-      await active?.close();
-      rmSync(dir, { recursive: true, force: true });
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
     });
-    reader.launch = async (headless) => {
-      assert.equal(headless, false);
-      active = await launch(true);
-      await active.route("**/*", (r) =>
+    t.after(() => browser.close());
+    for (const kind of Object.keys(browserTypes)) {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await context.route("**/*", (r) =>
         r.fulfill({ contentType: "text/html", body: "Sign in" }),
       );
-      return active;
-    };
-    for (const kind of Object.keys(browserTypes)) {
+      reader.launch = async (headless) => {
+        assert.equal(headless, false);
+        return context;
+      };
       const id = await reader.login(kind, false);
-      const context = active as
-        import("playwright-core").BrowserContext | undefined;
-      assert.ok(context);
-      const page = context.pages()[0];
       await page.waitForLoadState();
       assert.equal(await reader.pollLogin(id), true);
       assert.equal(await reader.pollLogin(id), true);
