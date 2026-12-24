@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loginUrl } from "../src/login.ts";
 import { address } from "../src/common.ts";
+import { profiles } from "../src/adapters/index.ts";
 import { socialFeed } from "../src/social.ts";
 import { readOPML, exportOPML } from "../src/feed.ts";
 const cases = [
@@ -42,7 +43,7 @@ for (const [kind, id, url, href] of cases)
       const entry = { kind, name: "Example", url, group: "Test" };
       assert.deepEqual(readOPML(exportOPML([entry])), [entry]);
       const row = { href: href + "?tracking=test", text: "Example post" };
-      const feed = socialFeed(kind, url, "Example", [
+      const feed = socialFeed(profiles[kind], url, "Example", [
         row,
         row,
         { ...row, href: "https://example.com/post" },
@@ -59,7 +60,7 @@ test("login only opens supported platforms", () => {
 test("XHS uses matched publication timestamps; Zhihu strips button text", () => {
   const profile =
     "https://www.xiaohongshu.com/user/profile/6065978600000000010076c6";
-  const x = socialFeed("xhsBrowser", profile, "Profile", [
+  const x = socialFeed(profiles.xhsBrowser, profile, "Profile", [
     {
       href: "https://www.xiaohongshu.com/explore/6065978600000000010076c6",
       title: "Title",
@@ -68,7 +69,7 @@ test("XHS uses matched publication timestamps; Zhihu strips button text", () => 
   ]);
   assert.equal(x.items[0].date, 1700000000123);
   const z = socialFeed(
-    "zhihuBrowser",
+    profiles.zhihuBrowser,
     "https://www.zhihu.com/people/test",
     "Profile",
     [
@@ -93,7 +94,7 @@ test("upgrade a Zhihu question to its answer without losing flags or creating du
     group: "Zhihu",
   };
   const make = (href: string) =>
-    socialFeed(f.kind, f.url, f.name, [
+    socialFeed(profiles[f.kind], f.url, f.name, [
       { href, text: "The same text and original author" },
     ]).items;
   const href = "https://www.zhihu.com/question/123";
@@ -110,11 +111,16 @@ test("upgrade a Zhihu question to its answer without losing flags or creating du
 test("Weibo keeps distinct article photos on the media CDN only", () => {
   const first = "https://wx1.sinaimg.cn/large/one.jpg",
     second = "https://wx2.sinaimg.cn/large/two.jpg";
-  const [post] = socialFeed("weiboBrowser", "https://weibo.com/u/123", "Test", [
-    {
-      href: "https://weibo.com/123/abc",
-      images: [first, first, "https://example.org/third", second],
-    },
-  ]).items;
+  const [post] = socialFeed(
+    profiles.weiboBrowser,
+    "https://weibo.com/u/123",
+    "Test",
+    [
+      {
+        href: "https://weibo.com/123/abc",
+        images: [first, first, "https://example.org/third", second],
+      },
+    ],
+  ).items;
   assert.deepEqual(post.body, [{ image: first }, { image: second }]);
 });

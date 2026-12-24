@@ -37,6 +37,7 @@ In **Add feed**, choose **Find an author across platforms**. Search sends the na
 | Zhihu | A profile URL | Chrome for activity, or RSSHub for activity, answers, and articles |
 | Weibo | A numeric UID or profile URL | Chrome |
 | Xiaohongshu | A profile URL, profile ID, or share text | Chrome |
+| Qieman | A user profile URL or numeric user ID | Chrome, for posts and articles your account can view |
 | Jike | A profile URL, okjk.co share link or user ID | RSSHub, with public profile fallback if rsshub.app fails |
 | Other RSSHub sources | An `rsshub://` URL or a route under **Advanced** | Your chosen RSSHub instance |
 
@@ -46,7 +47,7 @@ In **Add feed**, choose **Find an author across platforms**. Search sends the na
 
 ### If a site asks you to sign in
 
-Install Google Chrome on the machine running DSH. Open the dedicated Chrome window from the feed dialog, sign in yourself, then quit that Chrome instance completely (⌘Q on macOS). Leave the dialog open. Feeds retries the preview when Chrome exits and reuses the session next time. Your everyday browser profile stays separate.
+Install Google Chrome on the machine running DSH. Leave the feed dialog open and sign in yourself in the dedicated Chrome window. Instagram opens a dedicated Chrome window without automation by default so you can complete verification manually. Quit it after signing in. For other platforms, Feeds detects the account controls and closes the window automatically. If it stays open, quit that Chrome instance (⌘Q on macOS, Alt+F then X on Windows). To switch accounts or sign in without automation, uncheck **Close dedicated Chrome after sign-in** before opening Chrome. Feeds retries the preview after Chrome exits and reuses the session next time. Your everyday browser profile stays separate.
 
 Browser feeds only capture what the profile page shows. Sites can limit access, omit older posts, or change their layout. If a source pauses, click the failure count at the bottom of the sidebar to retry it in **Subscription health**. To use [RSSHub](https://docs.rsshub.app/) instead, choose a supported route under **Advanced** before subscribing. For X quotes, **View original** opens the outer post. The quote links to the source post and its article when Chrome receives those links.
 
@@ -63,7 +64,7 @@ For an existing RSSHub feed, open **Manage feed**, choose another instance and s
 - Double-click a desktop list item for focused reading, or press **F**. In unread-only mode use **F**, since opening an item removes it from the unread list.
 - Use **Reading settings** to change typeface and line spacing, hide unread counts or disable folding.
 - Paste an X post or a numeric Weibo profile or post link into **Add feed**. Check the detected account and preview before you confirm.
-- Open **Reading settings → Browser accounts** to check a platform or sign in again. The status reflects the last fetch. Keep the settings page open and quit the dedicated Chrome after signing in to retry all feeds on that platform.
+- Open **Reading settings → Browser accounts** to check a platform or sign in again. The status reflects the last fetch. Keep settings open while signing in. When the dedicated Chrome exits, Feeds retries all feeds on that platform.
 - New posts wait behind a **↑ new** button while you read. Click it to jump to the top. Switching feeds also shows the latest posts.
 - After marking a feed, group, or list as read, click **Undo** within eight seconds to restore just the posts that were unread.
 - Open a photo and use the arrow keys or swipe to browse. Choose **Expand** to scroll through a tall image. Some profiles only expose a cover photo. Videos without a direct stream open on the original site.
@@ -113,7 +114,7 @@ Right-click a feed or group to rename it or mark it read. **Unsubscribe** remove
 - On first import, dated posts older than 24 hours start as read. Unsubscribing keeps starred posts, posts on this device’s Read Later list, and their cached translations. Other posts from that feed are deleted. Subscribe again to reconnect saved posts.
 - **List actions → Find duplicates with AI** asks before sending the indicated number of titles and excerpts to the selected model. Usage may incur charges. Review matches by expanding them or choose **Undo AI grouping**. This only changes the current view. Changing the comparison set clears the groups.
 - Duplicate grouping and AI filtering are optional. A filter sends source names, titles, and excerpts to your model. Starred and saved posts stay visible. Clear the rule to stop filtering.
-- Feeds checks RSS and RSSHub every 30 minutes and browser sources hourly while the DSH host is running. Manual and scheduled browser refreshes use headless Chrome except for X. Consecutive X refreshes share a minimized Chrome window because X can reject headless requests. The window may appear briefly at startup. Preview and sign-in can still open a window. You can switch off background refresh for X or for all sources. Quitting DSH pauses refresh.
+- Feeds checks RSS and RSSHub every 30 minutes and browser sources hourly while the DSH host is running. Previews and refreshes start in headless Chrome. If X returns HTTP 403 on navigation or no original posts, Feeds retries in a minimized window and shares it across consecutive X refreshes. Signing in opens a visible window. You can switch off background refresh for X or for all sources. Quitting DSH pauses refresh.
 
 </details>
 

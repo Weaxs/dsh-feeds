@@ -201,7 +201,7 @@ test("host scheduler works without reader, honors preferences and stops on dispo
     service.store.db.exec(
       "update feeds set updated=0,error='';update meta set attempt=0",
     );
-    service.x.loginOpen = () => false;
+    service.browser.loginOpen = () => false;
     service.loadFeed = async (url, _kind, refreshMode) => {
       calls.push([url, !!refreshMode]);
       return { title: "Test", items: [first] };
@@ -396,7 +396,7 @@ test("queued X jobs check the current settings before opening Chrome", async (t)
     background: true,
     backgroundX: true,
   };
-  const read = t.mock.method(host.x, "read", async () => ({
+  const read = t.mock.method(host.browser, "read", async () => ({
     title: "Test",
     items: [],
   }));
@@ -686,11 +686,11 @@ test("semantic groups reject overlaps and invented indices without changing post
   assert.deepEqual(host.store.entries(), before);
 });
 
-test("manual and scheduled refresh use quiet mode while preview stays interactive", async (t) => {
+test("host distinguishes previews from manual and scheduled browser refreshes", async (t) => {
   const modes: boolean[] = [];
-  t.mock.method(host.x, "loginOpen", () => false);
+  t.mock.method(host.browser, "loginOpen", () => false);
   t.mock.method(
-    host.x,
+    host.browser,
     "read",
     async (_url: string, _kind: string, refreshMode: boolean) => {
       modes.push(refreshMode);
@@ -874,4 +874,40 @@ test("model changes do not inherit a pending refusal from another route", async 
   assert.deepEqual((await previous)[0], { error: "模型拒绝处理这段内容" });
   assert.equal((await next)[0], "译文");
   assert.equal(run.mock.callCount(), 2);
+});
+test("preview checks login after the current browser job releases the profile", async (t) => {
+  const service = testService({ effect() {}, tools: { register() {} } });
+  t.after(() => service.store.db.close());
+  let occupied = true;
+  t.mock.method(service.browser, "loginOpen", () => occupied);
+  t.mock.method(service.browser, "read", async () => ({
+    title: "Writer",
+    items: [],
+  }));
+  const job = service.browser.enqueue(async () => {
+    occupied = false;
+  });
+  const result = await service.preview({
+    value: "https://qieman.com/content/user-space?spaceUserId=123",
+  });
+  await job;
+  assert.ok("url" in result);
+  const id = await service.addFeed({
+    url: result.url,
+    name: "Writer",
+    group: "Test",
+  });
+  const before = service.store.feeds().find((f) => f.id === id);
+  occupied = true;
+  assert.equal((await service.refresh({ ids: [id] })).length, 1);
+  assert.deepEqual(
+    service.store.feeds().find((f) => f.id === id),
+    before,
+  );
+  assert.deepEqual(
+    await service.preview({
+      value: "https://qieman.com/content/user-space?spaceUserId=124",
+    }),
+    { waiting: true },
+  );
 });

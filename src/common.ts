@@ -36,6 +36,7 @@ export const kinds: Record<string, string> = {
   posts: "知乎 · 文章",
   zhihuBrowser: "知乎 · 浏览器动态",
   weiboBrowser: "微博 · 用户动态",
+  qiemanBrowser: "且慢 · 用户动态",
   xhsBrowser: "小红书 · 用户笔记",
 };
 export const examples: Record<string, string> = {
@@ -50,6 +51,7 @@ export const examples: Record<string, string> = {
   posts: "用户 ID 或知乎个人主页",
   zhihuBrowser: "用户 ID 或知乎个人主页",
   weiboBrowser: "数字 UID 或微博个人主页",
+  qiemanBrowser: "且慢个人主页或用户 ID",
   xhsBrowser: "主页 ID 或小红书完整主页地址",
 };
 export function webUrl(s: string, base?: string) {
@@ -94,19 +96,26 @@ export function xProfile(value: string) {
     throw Error("请输入有效的用户 ID");
   return "https://x.com/" + handle;
 }
+export function manualLoginByDefault(kind: string) {
+  return kind === "instagramBrowser";
+}
 export const browserIssues = {
   login: "请在专用 Chrome 中完成登录并关闭窗口，再重试。",
+  permission: "且慢动态受限，请登录有查看权限的账号。",
   limited: "该平台限制了当前访问，请在浏览器中检查。",
   empty: "未读到主页动态，请确认登录状态和访问权限。",
   noPosts: "未读到该账号的原创动态，请检查用户名、访问权限或切换至 RSSHub。",
 };
-export const browserTypes: Record<string, string> = {
+const browserFormats = {
   instagramBrowser: "instagram-browser",
   xBrowser: "x-browser",
   zhihuBrowser: "zhihu-browser",
   weiboBrowser: "weibo-browser",
+  qiemanBrowser: "qieman-browser",
   xhsBrowser: "xhs-browser",
 };
+export type BrowserKind = keyof typeof browserFormats;
+export const browserTypes: Record<string, string> = browserFormats;
 const profiles: Record<string, [string, RegExp]> = {
   zhihuBrowser: ["https://www.zhihu.com/people/", /^[a-zA-Z0-9_-]+$/],
   weiboBrowser: ["https://weibo.com/u/", /^\d+$/],
@@ -135,6 +144,28 @@ function instagramHandle(value: string) {
   return handle;
 }
 export function address(kind: string, value: string, base?: string): string {
+  if (kind === "qiemanBrowser") {
+    let id = value.trim();
+    if (!/^\d+$/.test(id)) {
+      const u = URL.parse(id);
+      if (
+        !u ||
+        u.origin !== "https://qieman.com" ||
+        u.username ||
+        u.password ||
+        u.pathname !== "/content/user-space" ||
+        u.searchParams.getAll("spaceUserId").length !== 1
+      )
+        throw Error("请检查主页地址和平台");
+      id = u.searchParams.get("spaceUserId")!;
+    }
+    if (!/^[1-9]\d{0,18}$/.test(id)) throw Error("请输入有效的用户 ID");
+    return (
+      "https://qieman.com/content/user-space?spaceUserId=" +
+      id +
+      "&tabKey=content"
+    );
+  }
   if (kind === "instagramBrowser")
     return "https://www.instagram.com/" + instagramHandle(value) + "/";
   if (kind === "instagram")
@@ -266,7 +297,6 @@ export const methods = [
 export const noRequest = new Set<(typeof methods)[number]>([
   "availableUpdate",
   "models",
-  "loginOpen",
   "exportFeeds",
 ]);
 

@@ -1,5 +1,8 @@
+import { browserIssues } from "./common.ts";
 import { createContext, useContext } from "react";
 export const Language = createContext("zh");
+export const chromeExit =
+  "登录后请完全退出专用 Chrome。Mac 按 ⌘Q，Windows 按 Alt+F 再按 X。";
 export const english: Record<string, string> = {
   分组名称不能为空: "Enter a group name",
   分组已存在: "This group already exists",
@@ -48,6 +51,10 @@ export const english: Record<string, string> = {
     "Enter an Instagram profile URL or username",
   "知乎 · 浏览器动态": "Zhihu · Activity via browser",
   "微博 · 用户动态": "Weibo · Posts",
+  "且慢 · 用户动态": "Qieman · Posts",
+  "且慢个人主页或用户 ID": "Qieman profile URL or user ID",
+  "且慢动态受限，请登录有查看权限的账号。":
+    "These Qieman posts are restricted. Sign in with an account that has access.",
   "小红书 · 用户笔记": "Xiaohongshu · Notes",
   "数字 UID 或微博个人主页": "Numeric UID or Weibo profile URL",
   "主页 ID 或小红书完整主页地址": "Profile ID or full Xiaohongshu profile URL",
@@ -55,10 +62,20 @@ export const english: Record<string, string> = {
     "No posts found. Check your sign-in and access.",
   "该平台限制了当前访问，请在浏览器中检查。":
     "Access restricted by this platform. Check in Chrome.",
-  "退出专用 Chrome 后将自动预览。":
-    "Quit the dedicated Chrome instance to preview the entered profile automatically.",
-  "请退出专用 Chrome，随后会自动刷新此订阅。":
-    "Quit the dedicated Chrome instance to refresh this feed automatically.",
+  "无法打开登录页，请检查网络或取消自动关闭后重试。":
+    "Could not open the sign-in page. Check your connection or uncheck automatic closing and try again.",
+  "专用 Chrome 已打开，请先退出再重新登录。":
+    "Quit the open dedicated Chrome instance before signing in again.",
+  "且慢暂时无法加载动态，请稍后重试。":
+    "Qieman could not load posts. Try again later.",
+  "专用 Chrome 正在登录，请退出后再刷新。":
+    "Sign-in is in progress. Quit the dedicated Chrome instance before refreshing.",
+  [chromeExit]:
+    "After signing in, quit the dedicated Chrome instance. On Mac, press ⌘Q. On Windows, press Alt+F, then X.",
+  "退出后将自动预览。": "Feeds will preview the profile automatically.",
+  "退出后将自动刷新该平台的订阅。":
+    "Feeds will refresh this platform’s feeds automatically.",
+  "退出后请重新预览。": "Then preview again.",
   停止等待: "Stop waiting",
   获取方式: "Source",
   "打开 Chrome 登录": "Open Chrome to sign in",
@@ -206,6 +223,13 @@ export function useCopy() {
   const lang = useContext(Language);
   const t = (key: string) => translate(lang, key);
   function error(s: string) {
+    if (s?.endsWith(browserIssues.login))
+      return (
+        s.slice(0, -browserIssues.login.length) +
+        (lang === "en"
+          ? "Sign in using the dedicated Chrome window."
+          : "请在专用 Chrome 中完成登录。")
+      );
     if (!s || lang !== "en") return s;
     const index = s.lastIndexOf(" · ");
     return index < 0 ? t(s) : s.slice(0, index + 3) + t(s.slice(index + 3));

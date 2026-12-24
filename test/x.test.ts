@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { xFeed, XReader, weiboIcon, isWeiboAvatar } from "../src/x.ts";
+import { xFeed } from "../src/adapters/x.ts";
+import { BrowserProvider } from "../src/browser.ts";
+import { weiboIcon, isWeiboAvatar } from "../src/adapters/weibo.ts";
 import { address } from "../src/common.ts";
 import { readOPML, exportOPML } from "../src/feed.ts";
 test("Browser X subscriptions stay on x.com and survive OPML", () => {
@@ -41,7 +43,7 @@ test("X browser deduplicates and filters unrelated and promoted users", () => {
   ]);
 });
 test("browser route rejects arbitrary URLs before launching", async () => {
-  const x = new XReader("");
+  const x = new BrowserProvider("");
   await assert.rejects(x.read("https://example.com/user"));
   await assert.rejects(x.read("https://x.com/demo"), /关闭窗口/);
 });
@@ -75,7 +77,7 @@ test("Weibo keeps a local image only for valid image signatures", async () => {
     assert.equal(await weiboIcon(bad), undefined);
 });
 test("a linkless X card uses the loaded timeline's quote permalink and expanded URL", async () => {
-  const { timelineQuotes } = await import("../src/x.ts");
+  const { timelineQuotes } = await import("../src/adapters/x.ts");
   const quotes = new Map();
   timelineQuotes(
     JSON.stringify({

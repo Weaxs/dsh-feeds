@@ -86,7 +86,7 @@ export function extractArticle(html: string, base: string) {
   }
   return best;
 }
-function blocks(html: string | HtmlNode, base: string) {
+export function blocks(html: string | HtmlNode, base: string) {
   let out: Block[] = [],
     buf = "";
   let anchors: NonNullable<Block["anchors"]> = [];

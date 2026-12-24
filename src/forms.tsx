@@ -2,11 +2,12 @@ import { AuthorSearch } from "./author-search.tsx";
 import { platform } from "./extras.tsx";
 import type { Model, Preferences, ReaderApi, Feed } from "./types.ts";
 import { automatic, detect, health } from "./flow.ts";
-import { useCopy, messageOf } from "./i18n.ts";
+import { chromeExit, useCopy, messageOf } from "./i18n.ts";
 import { useState, useEffect, useRef } from "react";
 import { ArrowLeft, X, RefreshCw, Download, Upload } from "lucide-react";
 import {
   browserIssues,
+  manualLoginByDefault,
   browserTypes,
   targets,
   kinds,
@@ -101,7 +102,7 @@ export function Form({
       titles: string[];
       sample?: string;
     }>(),
-    [waiting, setWaiting] = useState(false),
+    [pendingLogin, setPendingLogin] = useState<{ kind: string; id: string }>(),
     [busy, B] = useState(false),
     [error, E] = useState(""),
     [opts, draft] = useState({ ...prefs, hub: currentHub }),
@@ -182,7 +183,37 @@ export function Form({
   const selected = opts.model
     ? JSON.stringify([opts.model?.provider, opts.model?.model])
     : "";
-  const [loginKind, setLoginKind] = useState("");
+  const waiting = !!pendingLogin;
+  const [loginModes, setLoginModes] = useState<Record<string, boolean>>({});
+  const manualLogin = (kind: string) =>
+    loginModes[kind] ?? manualLoginByDefault(kind);
+  const loginOption = (kind: string) => (
+    <>
+      <label className="option">
+        <input
+          type="checkbox"
+          checked={!manualLogin(kind)}
+          disabled={waiting || busy}
+          onChange={(e) =>
+            setLoginModes({ ...loginModes, [kind]: !e.target.checked })
+          }
+        />{" "}
+        {en
+          ? "Close dedicated Chrome after sign-in"
+          : "登录成功后自动关闭专用 Chrome"}
+      </label>
+      {manualLogin(kind) && (
+        <p className="sm">
+          {kind === "instagramBrowser" &&
+            (en
+              ? "Complete any Instagram verification in the dedicated window. "
+              : "请在专用窗口中完成 Instagram 验证。")}
+          {t(chromeExit)}
+        </p>
+      )}
+    </>
+  );
+
   const connected = feeds.filter((f) => Object.hasOwn(browserTypes, f.kind));
   async function checkPlatform(kind: string) {
     const ids = connected.filter((f) => f.kind === kind).map((f) => f.id);
@@ -206,26 +237,27 @@ export function Form({
     </label>
   );
   useEffect(() => {
-    if (!waiting) return;
+    if (!pendingLogin) return;
+    const { id, kind } = pendingLogin;
     let stopped = false,
       timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const open = await api.loginOpen();
+        const open = await api.loginOpen({ id });
         if (stopped) return;
         if (open) {
           timer = setTimeout(poll, 1200);
           return;
         }
-        setWaiting(false);
+        setPendingLogin(undefined);
         if (adding) {
           if (value.trim()) run(previewFeed);
         } else {
-          run(() => checkPlatform(loginKind));
+          run(() => checkPlatform(kind));
         }
       } catch (e) {
         if (!stopped) {
-          setWaiting(false);
+          setPendingLogin(undefined);
           E(messageOf(e));
         }
       }
@@ -235,27 +267,30 @@ export function Form({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [waiting, source, value, loginKind]);
+  }, [pendingLogin, source, value]);
   const [refreshed, setRefreshed] = useState(false);
   function login(kind: string) {
     run(async () => {
-      await api.loginX({ kind });
-      setLoginKind(kind);
+      const id = await api.loginX({ kind, manual: manualLogin(kind) });
+      setPendingLogin({ kind, id });
       P(undefined);
       setExisting("");
       setRefreshed(false);
-
-      setWaiting(true);
     });
   }
   const loginButton = waiting ? (
     <div role="status" className="sm">
-      {adding
-        ? t("退出专用 Chrome 后将自动预览。")
-        : en
-          ? "Quit the dedicated Chrome to refresh this platform."
-          : "退出专用 Chrome 后，将自动刷新该平台的订阅。"}
-      <button type="button" className="link" onClick={() => setWaiting(false)}>
+      {pendingLogin.id
+        ? en
+          ? "Waiting for sign-in. Chrome will close automatically. If it stays open, quit it manually (Mac ⌘Q, Windows Alt+F then X)."
+          : "正在等待登录。检测到登录成功后会自动关闭专用 Chrome。若窗口仍打开，请手动退出（Mac 按 ⌘Q，Windows 按 Alt+F 再按 X）。"
+        : t(chromeExit)}{" "}
+      {adding ? t("退出后将自动预览。") : t("退出后将自动刷新该平台的订阅。")}
+      <button
+        type="button"
+        className="link"
+        onClick={() => setPendingLogin(undefined)}
+      >
         {t("停止等待")}
       </button>
     </div>
@@ -271,6 +306,7 @@ export function Form({
           ? t("在 Chrome 中检查访问权限")
           : t("打开 Chrome 登录")}
       </button>
+      {loginOption(edit?.kind ?? source)}
       {refreshed && <p role="status">{t("刷新完成")}</p>}
     </>
   );
@@ -286,7 +322,7 @@ export function Form({
       hub: opts.hub,
     });
     if ("waiting" in p) {
-      setWaiting(true);
+      setPendingLogin({ kind: parsed.kind, id: "" });
       return;
     }
     if ("existing" in p) {
@@ -298,6 +334,7 @@ export function Form({
         ? {
             博客: "Blogs",
             微博: "Weibo",
+            且慢: "Qieman",
             小红书: "Xiaohongshu",
             知乎: "Zhihu",
             即刻: "Jike",
@@ -781,7 +818,7 @@ export function Form({
                         <strong>{platform({ kind }, en)}</strong> ·{" "}
                         {sources.length}
                         <div className="sm">
-                          {waiting && kind === loginKind
+                          {waiting && kind === pendingLogin.kind
                             ? en
                               ? "Waiting for Chrome"
                               : "等待退出 Chrome"
@@ -801,6 +838,9 @@ export function Form({
                                     ? "Unchecked"
                                     : "待检查"}
                         </div>
+                        {waiting
+                          ? kind === pendingLogin.kind && loginButton
+                          : loginOption(kind)}
                       </div>
                       <button
                         type="button"
@@ -821,7 +861,6 @@ export function Form({
                     </div>
                   );
                 })}
-                {waiting && loginButton}
                 {refreshed && !error && (
                   <div role="status">{t("刷新完成")}</div>
                 )}
@@ -931,6 +970,7 @@ export function Form({
                       ["zhihuBrowser", en ? "Zhihu" : "知乎"],
                       ["jike", en ? "Jike" : "即刻"],
                       ["weiboBrowser", en ? "Weibo" : "微博"],
+                      ["qiemanBrowser", en ? "Qieman" : "且慢"],
                       ["xhsBrowser", en ? "XHS" : "小红书"],
                     ].map(([key, label]) => (
                       <button
@@ -1049,7 +1089,7 @@ export function Form({
                       disabled={busy || waiting}
                       value={kind}
                       onChange={(e) => {
-                        setWaiting(false);
+                        setPendingLogin(undefined);
                         K(e.target.value);
                         P(undefined);
                         setExisting("");
@@ -1070,9 +1110,9 @@ export function Form({
                       {t("获取方式")}
                       <select
                         value={xMode}
-                        disabled={busy}
+                        disabled={busy || waiting}
                         onChange={(e) => {
-                          setWaiting(false);
+                          setPendingLogin(undefined);
                           setXMode(e.target.value);
                           P(undefined);
                           setExisting("");
@@ -1101,9 +1141,7 @@ export function Form({
                 </details>
                 {Object.hasOwn(browserTypes, source) &&
                   (waiting ||
-                    Object.values(browserIssues).some((message) =>
-                      error.includes(message),
-                    )) &&
+                    ((!!route || parsed.short) && !!error && !preview)) &&
                   loginButton}
                 {source === "instagramBrowser" && (
                   <p className="sm">
@@ -1138,7 +1176,7 @@ export function Form({
                     )}
                   </>
                 )}
-                {edit.error && !refreshed && !error && (
+                {edit.error && !waiting && !busy && !refreshed && !error && (
                   <p className="error">{errorText(edit.error)}</p>
                 )}
               </>

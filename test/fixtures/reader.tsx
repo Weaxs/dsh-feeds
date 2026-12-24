@@ -145,13 +145,24 @@ const api: Partial<ReaderApi> = {
   },
   fullText: async () => ({ ...article, body: [{ text: "Expanded article" }] }),
   models: async () => ({ options: [], current: null, failed: [] }),
-  loginX: async ({ kind }) => {
+  loginX: async ({ kind, manual }) => {
+    if (kind === "instagramBrowser" && !manual)
+      throw Error("无法打开登录页，请检查网络或取消自动关闭后重试。");
+    if (kind === "instagramBrowser") window.calls.push("manual");
     window.calls.push(kind);
-    return true;
+    return manual ? "" : "session";
   },
   loginOpen: async () => false,
   preview: async ({ kind, value }) => {
     window.calls.push(kind ?? "");
+    if (kind === "xhsBrowser" && value.includes("xhslink.com"))
+      throw Error(browserIssues.login);
+    if (
+      kind === "instagramBrowser" &&
+      value.includes("login_test") &&
+      !window.calls.includes("manual")
+    )
+      throw Error(browserIssues.login);
     return {
       url: value,
       count: 1,

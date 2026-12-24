@@ -232,7 +232,17 @@ test(
       await page
         .getByText(lang === "zh" ? "需重新登录" : "Sign-in required")
         .waitFor();
+      const autoClose = page.getByRole("checkbox", {
+        name: /登录成功后自动关闭|Close dedicated Chrome/,
+      });
+      assert.ok(await autoClose.isChecked());
+      await autoClose.uncheck();
       await page.locator(".connection button").last().click();
+      await page
+        .getByText(
+          /登录后请完全退出专用 Chrome|After signing in, quit the dedicated Chrome/,
+        )
+        .waitFor();
       await page
         .getByText(lang === "zh" ? "可访问" : "Accessible", { exact: true })
         .waitFor();
@@ -629,6 +639,62 @@ test(
       await open("empty");
       assert.equal(await update.count(), 0);
       await page.locator("article .empty .primary").click();
+      await page.setViewportSize({ width: 390, height: 680 });
+      await page
+        .getByRole("button", {
+          name: lang === "zh" ? "且慢" : "Qieman",
+          exact: true,
+        })
+        .press("Enter");
+      const profile = page.getByPlaceholder(/且慢个人主页|Qieman profile/);
+      await profile.fill("123");
+      await profile.press("Enter");
+      await page.locator(".preview").waitFor();
+      assert.ok(
+        await page.evaluate(() => window.calls.includes("qiemanBrowser")),
+      );
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 1250, height: 680 });
+      await page.locator("article .empty .primary").click();
+      await page.setViewportSize({ width: 390, height: 680 });
+      const profileInput = page.locator("form input[placeholder]").first();
+      await profileInput.fill("https://xhslink.com/o/demo");
+      await profileInput.press("Enter");
+      await page.getByText(/打开 Chrome 登录|Open Chrome to sign in/).waitFor();
+      assert.ok(
+        await page
+          .getByRole("checkbox", {
+            name: /登录成功后自动关闭|Close dedicated Chrome/,
+          })
+          .isChecked(),
+      );
+      await profileInput.fill("https://www.instagram.com/login_test/");
+      await profileInput.press("Enter");
+      const closeAfterLogin = page.getByRole("checkbox", {
+        name: /登录成功后自动关闭|Close dedicated Chrome/,
+      });
+      await closeAfterLogin.waitFor();
+      assert.equal(await closeAfterLogin.isChecked(), false);
+      await page.getByText(/Instagram 验证|Instagram verification/).waitFor();
+      await closeAfterLogin.check();
+      await page
+        .getByText(/打开 Chrome 登录|Open Chrome to sign in/)
+        .press("Enter");
+      await page
+        .getByText(/无法打开登录页|Could not open the sign-in page/)
+        .waitFor();
+      await closeAfterLogin.uncheck();
+      await page
+        .getByText(/在 Chrome 中检查访问权限|Check access in Chrome/)
+        .press("Enter");
+      await page
+        .getByRole("status")
+        .filter({ hasText: /⌘Q.*Alt\+F.*X/ })
+        .waitFor();
+      await page.locator(".preview").waitFor();
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 1250, height: 680 });
+      await page.locator("article .empty .primary").click();
       await page.getByText(/试读示例|Preview an example/).press("Enter");
       await page.locator(".preview").waitFor();
       await page.getByText(/可能产生费用|Charges may apply/).waitFor();
@@ -717,7 +783,22 @@ test(
       await page
         .getByText(/重新登录 · 管理订阅|Sign in again · Manage feed/)
         .click();
-      await page.getByRole("dialog").waitFor();
+      const loginDialog = page.getByRole("dialog");
+      await loginDialog.locator("p.error").waitFor();
+      await loginDialog
+        .getByText(/打开 Chrome 登录|Open Chrome to sign in/)
+        .click();
+      await loginDialog.getByText(/停止等待|Stop waiting/).waitFor();
+      await loginDialog.getByText(/正在等待登录|Waiting for sign-in/).waitFor();
+      await loginDialog
+        .getByRole("status")
+        .filter({ hasText: /⌘Q.*Alt\+F.*X/ })
+        .waitFor();
+      assert.equal(await loginDialog.locator("p.error").count(), 0);
+      await loginDialog
+        .getByRole("status")
+        .filter({ hasText: /刷新完成|Feeds refreshed/ })
+        .waitFor();
       await page.keyboard.press("Escape");
       await page.getByText(/核对并合并|Review accounts/).click();
       assert.equal(await page.locator("form input:checked").count(), 1);

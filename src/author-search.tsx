@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReaderApi, Preferences, AuthorGroup } from "./types.ts";
-import { useCopy, messageOf } from "./i18n.ts";
+import { chromeExit, useCopy, messageOf } from "./i18n.ts";
 import { platform } from "./extras.tsx";
 import { targets } from "./common.ts";
 
@@ -199,9 +199,9 @@ export function AuthorSearch({
                                 setError(
                                   "existing" in result
                                     ? t("已订阅")
-                                    : en
-                                      ? "Quit the dedicated Chrome and preview again."
-                                      : "请退出专用 Chrome 后重新预览。",
+                                    : t(chromeExit) +
+                                        " " +
+                                        t("退出后请重新预览。"),
                                 );
                             })
                           }
