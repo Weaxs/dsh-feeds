@@ -204,3 +204,41 @@ test(
     assert.equal(reader.loginOpen(), false);
   },
 );
+
+test(
+  "Weibo keeps the profile avatar when its response arrives after the posts",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { XReader } = await import("../src/x.ts");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(tmpdir() + "/feeds-avatar-");
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const url = "https://weibo.com/u/1234";
+    const icon = "https://tva4.sinaimg.cn/avatar.png";
+    const png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const reader = new XReader(dir);
+    const launch = reader.launch.bind(reader);
+    reader.launch = async () => {
+      const context = await launch(true);
+      await context.route(url, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<div class="avatar_profile"><img class="woo-avatar-img" src="${icon}"></div>
+          <article><a title="12:00" href="https://weibo.com/1234/example">time</a><div class="detail_wbtext">post</div></article>`,
+        }),
+      );
+      await context.route(icon, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1900));
+        await route.fulfill({
+          contentType: "image/png",
+          body: Buffer.from(png, "base64"),
+        });
+      });
+      return context;
+    };
+    const feed = await reader.read(url, "weiboBrowser");
+    assert.equal(feed.icon, "data:image/png;base64," + png);
+  },
+);
