@@ -103,6 +103,11 @@ test(
     await assert.rejects(adapters[kind](page, url), (e: Error) =>
       due({ kind, updated: 0, error: e.message }, 3600001),
     );
+    status = 429;
+    await assert.rejects(adapters[kind](page, url), (e: Error) => {
+      const feed = { kind, updated: 0, attempt: 1, error: e.message };
+      return !due(feed, 3600001) && due(feed, 7200001);
+    });
     status = 401;
     await assert.rejects(adapters[kind](page, url), {
       message: browserIssues.login,

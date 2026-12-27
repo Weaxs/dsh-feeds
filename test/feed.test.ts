@@ -224,3 +224,374 @@ test("TUN addresses are accepted only as DNS results, never literal URLs", async
   ])
     assert.ok(!publicDestination("example.org", ip));
 });
+
+test("fragment permalinks stay distinct and inline links retain their destinations", () => {
+  const items = parseFeed(
+    "<rss><channel>" +
+      ["a", "b"]
+        .map(
+          (key) =>
+            `<item><title>${key}</title><link>https://example.org/day#${key}</link><description><![CDATA[<a href="#note">note</a>]]></description></item>`,
+        )
+        .join("") +
+      "</channel></rss>",
+    base,
+  ).items;
+  assert.deepEqual(
+    items.map((i) => i.href),
+    ["https://example.org/day#a", "https://example.org/day#b"],
+  );
+  assert.equal(
+    items[0].body[0].anchors?.[0].url,
+    "https://example.org/day#note",
+  );
+  const s = new Store(":memory:");
+  const f = { url: base, name: "News", kind: "rss", group: "Blog" };
+  const oldId = hash(base, "https://example.org/day");
+  s.save(
+    f,
+    [
+      {
+        ...items[1],
+        id: oldId,
+        href: "https://example.org/day",
+        body: [
+          {
+            text: "note",
+            anchors: [{ label: "note", url: "https://example.org/day" }],
+          },
+        ],
+      },
+    ],
+    true,
+  );
+  s.mark([oldId], "star", true);
+  s.save(f, items);
+  s.save(f, items.slice().reverse());
+  assert.equal(s.entries().length, 2);
+  assert.equal(s.entries().find((p) => p.star)?.title, "b");
+  s.db.close();
+});
+
+test("Atom XHTML preserves mixed paragraphs and linked text", () => {
+  const feed = parseFeed(
+    `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Article</title>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>One <a href="/a">two</a> three</p><p>正文</p></div></content></entry></feed>`,
+    base,
+  );
+  assert.deepEqual(feed.items[0].body, [
+    {
+      text: "One two three",
+      anchors: [{ label: "two", url: "https://example.org/a" }],
+    },
+    { text: "正文" },
+  ]);
+});
+
+test("same-title fragments keep legacy history when a base link appears", () => {
+  const href = "https://example.org/day";
+  const f = { url: base, name: "News", kind: "rss", group: "" };
+  const parse = (keys: string[]) =>
+    parseFeed(
+      "<rss><channel>" +
+        keys
+          .map(
+            (k) =>
+              `<item><title>Digest</title><link>${href}${k}</link><description>${k || "overview"}</description></item>`,
+          )
+          .join("") +
+        "</channel></rss>",
+      base,
+    ).items;
+  for (const keys of [["#a", "#b"], ["#b", "#a"], ["", "#a", "#b"], ["#b"]]) {
+    const s = new Store(":memory:");
+    const id = hash(base, href);
+    s.save(f, [{ ...parse(["#b"])[0], id, href }], true);
+    s.mark([id], "star", true);
+    s.syncLater("web", [id]);
+    if (keys.length === 1) {
+      s.save(f, parse([""]));
+      s.save(f, parse([""]));
+      assert.equal(s.entries().length, 1);
+    }
+    for (const batch of [keys, ["#a", "#b", ""], ["", "#b", "#a"], [""]]) {
+      s.save(f, parse(batch));
+      assert.equal(s.entries().find((p) => p.star)?.href, href + "#b");
+      if (keys.length === 1)
+        assert.ok(s.entries().some((p) => p.href === href && !p.star));
+    }
+    assert.equal(new Set(s.entries().map((p) => p.href)).size, 3);
+    assert.equal(s.entries().length, 3);
+    s.mark([id], "star", false);
+    s.unsubscribe(hash(base), []);
+    assert.deepEqual(
+      s.entries().map((p) => p.href),
+      [href + "#b"],
+    );
+    s.db.close();
+  }
+});
+test("prefixed Atom XHTML preserves paragraphs, anchors and media", () => {
+  const [entry] = parseFeed(
+    `<feed xmlns:x="http://www.w3.org/1999/xhtml"><entry><content type="xhtml"><x:div><x:p>A</x:p><x:p><x:a href="/a#b">B</x:a></x:p><x:img src="/p.png"/></x:div></content></entry></feed>`,
+    base,
+  ).items;
+  assert.deepEqual(entry.body, [
+    { text: "A" },
+    { text: "B", anchors: [{ label: "B", url: "https://example.org/a#b" }] },
+    { image: "https://example.org/p.png" },
+  ]);
+});
+test("long feed summaries are distinguishable from full content", () => {
+  const summary = "summary ".repeat(80);
+  for (const xml of [
+    `<feed><entry><link href="/a"/><summary>${summary}</summary></entry></feed>`,
+    `<feed><entry><link href="/a"/><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"/></content><summary>${summary}</summary></entry></feed>`,
+    `<rss><channel><item><link>/a</link><description>${summary}</description></item></channel></rss>`,
+  ]) {
+    const [post] = parseFeed(xml, base).items;
+    assert.equal(post.summaryOnly, true);
+    assert.equal(post.body[0].text, summary.trim());
+  }
+  assert.equal(
+    parseFeed(
+      '<feed><entry><link href="/a"/><content>Full text</content></entry></feed>',
+      base,
+    ).items[0].summaryOnly,
+    false,
+  );
+});
+test("redirected feeds send validators only to the same final URL", async (t) => {
+  const { default: http } = await import("node:http");
+  const { Readable } = await import("node:stream");
+  const { readRSS } = await import("../src/rss.ts");
+  const sent: (string | undefined)[] = [];
+  let target = "/feed";
+  t.mock.method(
+    http,
+    "get",
+    (
+      u: URL,
+      options: { headers: Record<string, string> },
+      callback: (res: unknown) => void,
+    ) => {
+      const tag = options.headers["If-None-Match"];
+      sent.push(tag);
+      const redirect = u.pathname === "/start";
+      const res = Object.assign(Readable.from([Buffer.from(xml)]), {
+        statusCode: redirect ? 301 : tag ? 304 : 200,
+        headers: redirect ? { location: target } : { etag: '"abc"' },
+      });
+      callback(res);
+      return res;
+    },
+  );
+  const url = "http://1.1.1.1/start";
+  const read = (previous?: import("../src/types.ts").Validators) =>
+    readRSS(url, "rss", "", url, true, previous);
+  const first = await read();
+  assert.equal((await read(first.validators)).unchanged, true);
+  target = "/other";
+  assert.equal((await read(first.validators)).items.length, 1);
+  assert.deepEqual(sent, [
+    undefined,
+    undefined,
+    undefined,
+    '"abc"',
+    undefined,
+    undefined,
+  ]);
+});
+test("linkless article upgrades in place when the new parser finds its body", () => {
+  for (const xml of [
+    '<feed><entry><title>Example</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>My article</p></div></content></entry></feed>',
+    '<rss><channel><item><title>Example</title><content type="text"/><description>My article</description></item></channel></rss>',
+  ]) {
+    const f = { url: base, name: "Blog", kind: "rss", group: "" };
+    const s = new Store(":memory:");
+    const id = hash(base, ["Example", 0, ""]);
+    s.save(
+      f,
+      [
+        {
+          id,
+          title: "Example",
+          date: 0,
+          excerpt: "Example",
+          body: [{ text: "Example" }],
+        },
+      ],
+      true,
+    );
+    s.mark([id], "star", true);
+    s.save(f, parseFeed(xml, base).items);
+    assert.equal(s.entries().length, 1);
+    assert.equal(s.entries()[0].star, 1);
+    assert.equal(s.detail(id).body[0].text, "My article");
+    if (xml.includes("xhtml")) {
+      s.save(
+        f,
+        parseFeed(
+          xml.replace("My article", 'My <a href="/a">article</a>'),
+          base,
+        ).items,
+      );
+      assert.equal(s.entries().length, 1);
+      assert.equal(
+        s.detail(id).body[0].anchors?.[0].url,
+        "https://example.org/a",
+      );
+    }
+    s.save(
+      f,
+      parseFeed(xml.replace("My article", "Different article"), base).items,
+    );
+    assert.equal(s.entries().length, 2);
+    assert.equal(s.entries().find((p) => p.star)?.excerpt, "My article");
+    s.db.close();
+  }
+});
+test("legacy fragments retain history across anchor label and XHTML parsing changes", () => {
+  const href = "https://example.org/day";
+  const title = "Example";
+  const f = { url: base, name: "News", kind: "rss", group: "" };
+  const label = href + "#note";
+  for (const [xml, body] of [
+    [
+      `<rss><channel><item><title>Example</title><link>${href}#post</link><description><![CDATA[<a href="#note">${label}</a>]]></description></item></channel></rss>`,
+      [{ text: label, anchors: [{ label, url: href }] }],
+    ],
+    [
+      `<feed><entry><title>Example</title><link href="${href}#post"/><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>My article</p></div></content></entry></feed>`,
+      [{ text: title }],
+    ],
+  ] as [string, import("../src/types.ts").Block[]][]) {
+    const db = new Store(":memory:");
+    const id = hash(base, href);
+    db.save(
+      f,
+      [{ id, title, href, date: 0, excerpt: body[0].text!, body }],
+      true,
+    );
+    db.mark([id], "star", true);
+    db.save(f, parseFeed(xml, base).items);
+    assert.deepEqual(
+      db.entries().map((p) => [p.href, p.star]),
+      [[href + "#post", 1]],
+    );
+    db.db.close();
+  }
+});
+test("Atom XHTML resolves relative targets against inherited XML bases", () => {
+  const [post] = parseFeed(
+    `<feed xml:base="https://site.example/"><entry xml:base="posts/"><link href="https://example.org/day"/><content type="xhtml" xml:base="dir/"><div xmlns="http://www.w3.org/1999/xhtml"><p><a href="foo#bar">Read</a></p><div xml:base="../"><img src="cover.png"/></div></div></content></entry></feed>`,
+    base,
+  ).items;
+  assert.equal(
+    post.body[0].anchors?.[0].url,
+    "https://site.example/posts/dir/foo#bar",
+  );
+  assert.equal(post.body[1].image, "https://site.example/posts/cover.png");
+});
+
+test("legacy bare permalinks still update in place when both title and body change", () => {
+  const s = new Store(":memory:");
+  const f = { name: "Blog", url: base, kind: "rss", group: "" };
+  const href = "https://example.org/post";
+  const id = hash(base, href);
+  s.save(
+    f,
+    [
+      {
+        id,
+        href,
+        title: "First",
+        date: 0,
+        body: [{ text: "Original" }],
+        excerpt: "Original",
+      },
+    ],
+    true,
+  );
+  s.mark([id], "star", true);
+  for (const title of ["Update", "Correction"]) {
+    s.save(
+      f,
+      parseFeed(
+        `<rss><channel><item><link>${href}</link><title>${title}</title><description>${title} text</description></item></channel></rss>`,
+        base,
+      ).items,
+    );
+    assert.deepEqual(
+      s.entries().map((p) => [p.id, p.title, p.star]),
+      [[id, title, 1]],
+    );
+  }
+  s.db.close();
+});
+test("an identical bare permalink keeps its old ID when a fragment appears", () => {
+  for (const inline of [false, true]) {
+    const s = new Store(":memory:");
+    const f = { name: "Blog", url: base, kind: "rss", group: "" };
+    const href = "https://example.org/day";
+    const id = hash(base, href);
+    s.save(
+      f,
+      [
+        {
+          id,
+          href,
+          title: "Digest",
+          date: 0,
+          body: inline
+            ? [{ text: "Digest", anchors: [{ label: "Digest", url: href }] }]
+            : [{ text: "Digest" }],
+          excerpt: "Digest",
+        },
+      ],
+      true,
+    );
+    s.mark([id], "star", true);
+    for (const batch of [["#a", ""], ["", "#a"], ["#a"]]) {
+      const xml =
+        "<rss><channel>" +
+        batch
+          .map(
+            (key) =>
+              `<item><title>Digest</title><link>${href}${key}</link>${inline ? '<description><![CDATA[<a href="#note">Digest</a>]]></description>' : ""}</item>`,
+          )
+          .join("") +
+        "</channel></rss>";
+      s.save(f, parseFeed(xml, base).items);
+      assert.equal(s.entries().find((p) => p.star)?.href, href);
+      assert.equal(s.entries().length, 2);
+    }
+    s.db.close();
+  }
+});
+test("an explicit GUID reserves its ID ahead of legacy fragment matches", () => {
+  const s = new Store(":memory:");
+  const f = { name: "Blog", url: base, kind: "rss", group: "" };
+  const href = "https://example.org/day";
+  const id = hash(base, href);
+  const parse = (keys: string[]) =>
+    parseFeed(
+      "<rss><channel>" +
+        keys
+          .map(
+            (k) =>
+              `<item>${k ? "" : "<guid>" + href + "</guid>"}<title>Digest</title><link>${href}${k}</link><description>Same</description></item>`,
+          )
+          .join("") +
+        "</channel></rss>",
+      base,
+    ).items;
+  s.save(f, parse([""]), true);
+  s.mark([id], "star", true);
+  for (const keys of [["", "#a"], ["#a", ""], ["#a"]]) {
+    s.save(f, parse(keys));
+    assert.equal(s.entries().length, 2);
+    assert.equal(s.entries().find((p) => p.star)?.href, href);
+  }
+  s.db.close();
+});

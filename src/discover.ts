@@ -1,7 +1,7 @@
 import type { ParsedFeed } from "./types.ts";
 import { parseDocument } from "htmlparser2";
 import { webUrl } from "./common.ts";
-import { download } from "./net.ts";
+import { type ConditionalRequest, download } from "./net.ts";
 import { parseFeed } from "./feed.ts";
 function metadata(html: string, url: string) {
   const links: string[] = [],
@@ -59,19 +59,26 @@ export async function siteIcon(
   return data.icon || new URL("/favicon.ico", home).href;
 }
 export async function findFeed(url: string, get = download) {
-  const raw = await get(url);
+  const request: ConditionalRequest = {};
+  const raw = await get(url, "", 0, false, request);
   if (
     !/<(?:html|head|!doctype html)\b/i.test(raw.slice(0, 2000)) ||
     /<(?:feed|rss)\b/i.test(raw.slice(0, 500))
   ) {
     const data = parseFeed(raw, url);
+    data.validators = request.current;
     data.icon = await siteIcon(data, get);
     return { url, data };
   }
   const { feeds, icon } = metadata(raw, url);
   for (const candidate of feeds.slice(0, 4)) {
     try {
-      const data = parseFeed(await get(candidate), candidate);
+      const candidateRequest: ConditionalRequest = {};
+      const data = parseFeed(
+        await get(candidate, "", 0, false, candidateRequest),
+        candidate,
+      );
+      data.validators = candidateRequest.current;
       data.icon = icon || data.icon || new URL("/favicon.ico", url).href;
       return { url: candidate, data };
     } catch {}

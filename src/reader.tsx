@@ -15,6 +15,7 @@ import {
   Photo,
   Linked,
   More,
+  TimelineRows,
   usePosition,
   useVisibleTranslation,
   useRules,
@@ -24,6 +25,7 @@ import { Author, Selection, platform } from "./extras.tsx";
 import {
   type Layout,
   listLayout,
+  sortKey,
   days,
   health,
   authorIndex,
@@ -220,7 +222,9 @@ function passage(text: string, term: string) {
     </>
   );
 }
+type ListTranslations = Map<string, { input: string; lines: string[] }>;
 function Row({
+  translations,
   snippet,
   term,
   layout,
@@ -255,40 +259,34 @@ function Row({
   opened: boolean;
   choose: () => void;
   prefs: Preferences;
+  translations: ListTranslations;
   queue: (job: TranslateJob) => void;
 }) {
   const { t, en, errorText } = useCopy();
   const photos = layout === "photos";
   const [gallery, setGallery] = useState<{ images: string[]; index: number }>();
-  const ref = useRef<HTMLDivElement>(null),
-    [tr, T] = useState<string[]>(),
-    [err, E] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  const [err, E] = useState("");
+  const [partial, setPartial] = useState<string[]>();
   const eligible = opened || (!term && !p.seen);
+  const input = JSON.stringify([p.title, p.excerpt, p.social, f.mode]);
+  const cached = () => {
+    const value = translations.get(p.id);
+    return value?.input === input ? value.lines : undefined;
+  };
+  const tr = cached() ?? partial;
   useEffect(() => {
-    T(undefined);
     E("");
-  }, [
-    p.id,
-    p.excerpt,
-    p.title,
-    prefs.auto,
-    prefs.list,
-    prefs.model?.provider,
-    prefs.model?.model,
-    prefs.skip,
-    prefs.target,
-    prefs.cache,
-    f.mode,
-  ]);
-  useEffect(() => {
-    if (!ref.current || !eligible) return;
+    setPartial(undefined);
+    if (!ref.current || !eligible || cached()) return;
     if (
       !automatic(prefs, f, "list") ||
       (prefs.skip !== false &&
         !needs((p.social ? "" : p.title) + " " + p.excerpt, prefs.target))
     )
       return;
-    let visible = false,
+    let mounted = true,
+      visible = false,
       timer: ReturnType<typeof setTimeout>,
       done = false;
     function schedule() {
@@ -298,11 +296,16 @@ function Row({
         () =>
           queue({
             id: p.id,
+            cached,
             live: () => visible && !document.hidden && !done,
             complete: (v, error) => {
               done = true;
-              E(error ?? "");
-              T(v);
+              if (!error && v[0] !== undefined && v[1] !== undefined)
+                translations.set(p.id, { input, lines: v });
+              if (mounted) {
+                E(error ?? "");
+                setPartial(v);
+              }
             },
           }),
         750,
@@ -314,32 +317,21 @@ function Row({
         visible = entry.isIntersecting;
         schedule();
       },
-      { root: ref.current.parentElement },
+      { root: ref.current.closest("#feed") },
     );
     observer.observe(ref.current);
     return () => {
+      mounted = false;
       visible = false;
       document.removeEventListener("visibilitychange", schedule);
       clearTimeout(timer);
       observer.disconnect();
     };
-  }, [
-    eligible,
-    p.id,
-    p.excerpt,
-    p.title,
-    prefs.auto,
-    prefs.list,
-    prefs.model?.provider,
-    prefs.model?.model,
-    prefs.skip,
-    prefs.target,
-    prefs.cache,
-    f.mode,
-  ]);
+  }, [eligible, p.id, input, translations]);
   return (
     <div
       ref={ref}
+      data-post={p.id}
       className={
         "row " +
         (layout === "compact" ? "dense " : "") +
@@ -565,6 +557,23 @@ function Detail({
   useEffect(() => {
     if (!endRef.current || !data || !finishLater || fetching || zoom !== null)
       return;
+    // Only older entries lack the distinction between summary and content.
+    const pane = root.current?.parentElement;
+    if (
+      !full &&
+      p.href &&
+      (p.folded ||
+        p.summaryOnly ||
+        (!p.social &&
+          p.summaryOnly === undefined &&
+          (!pane ||
+            pane.scrollHeight <= pane.clientHeight ||
+            data.body
+              .map((b) => b.text)
+              .filter(Boolean)
+              .join("\n") === p.excerpt)))
+    )
+      return;
     let timeout: ReturnType<typeof setTimeout>;
     const observer = new IntersectionObserver(([e]) => {
       clearTimeout(timeout);
@@ -578,7 +587,19 @@ function Detail({
       observer.disconnect();
       clearTimeout(timeout);
     };
-  }, [data, finishLater, fetching, zoom]);
+  }, [
+    data,
+    finishLater,
+    fetching,
+    zoom,
+    full,
+    p.href,
+    p.social,
+    p.folded,
+    p.summaryOnly,
+    p.excerpt,
+    root,
+  ]);
   const blocks = useMemo(() => (data ? readingBlocks(data.body) : []), [data]);
   const matchIndex = term
     ? blocks.findIndex((b) => b.text?.toLowerCase().includes(term))
@@ -922,6 +943,99 @@ function UpdateNotice({ api }: { api: ReaderApi }) {
     </a>
   );
 }
+type ListPosition = { top: number; anchor?: string; offset?: number };
+function listPosition(el: HTMLElement | null): ListPosition {
+  const top = el?.scrollTop ?? 0;
+  if (!el || !top) return { top };
+  const edge = el.getBoundingClientRect().top;
+  for (const row of el.querySelectorAll<HTMLElement>(".row")) {
+    const rect = row.getBoundingClientRect();
+    if (rect.bottom > edge && rect.top < edge + el.clientHeight)
+      return { top, anchor: row.dataset.post, offset: rect.top - edge };
+  }
+  return { top };
+}
+function savedPosition(scope: string): ListPosition {
+  try {
+    const pos = JSON.parse(
+      localStorage.getItem("dsh-feeds.list." + scope) ?? "0",
+    );
+    return typeof pos === "number" ? { top: pos } : pos;
+  } catch {
+    return { top: 0 };
+  }
+}
+
+const laterKey = "dsh-feeds.later";
+function readLater(): string[] {
+  try {
+    const ids = JSON.parse(localStorage.getItem(laterKey) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function useLater(api: ReaderApi, report: (message: string) => void) {
+  const [later, setLater] = useState(readLater);
+  const { errorText } = useCopy();
+  const protection = useRef(Promise.resolve());
+  useEffect(() => {
+    const update = (e: StorageEvent) => {
+      if (e.key === laterKey) setLater(readLater());
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function send() {
+      if (!live) return;
+      const ids = readLater();
+      const key = "dsh-feeds.laterClient";
+      let client = localStorage.getItem(key);
+      if (!client && !ids.length) return;
+      if (!client) {
+        client = Array.from(crypto.getRandomValues(new Uint32Array(4))).join(
+          "-",
+        );
+        localStorage.setItem(key, client);
+      }
+      await api.syncLater({ client, ids });
+    }
+    function sync() {
+      protection.current = protection.current
+        .then(async () => {
+          if (navigator.locks)
+            await navigator.locks.request(laterKey + ".sync", send);
+          else await send();
+        })
+        .catch((e) => {
+          if (!live) return;
+          report(errorText(messageOf(e)));
+          timer = setTimeout(sync, 30000);
+        });
+    }
+    sync();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [api, later]);
+  function save(id: string, saved: boolean) {
+    const update = () => {
+      const old = readLater();
+      if (old.includes(id) === saved) return;
+      const next = saved ? [...old, id] : old.filter((x) => x !== id);
+      localStorage.setItem(laterKey, JSON.stringify(next));
+      setLater(next);
+    };
+    if (navigator.locks) void navigator.locks.request(laterKey, update);
+    else update();
+  }
+  return [later, save] as const;
+}
+
 export function Reader({ api }: { api: ReaderApi }) {
   const { t, en, errorText } = useCopy();
   const [data, setData] = useState<Library & { pending?: Set<string> }>({
@@ -954,7 +1068,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     [groupOrder, sortGroups] = usePref<string[]>("groups", []),
     [pins, pin] = usePref<string[]>("pins", []),
     [order, reorder] = usePref<string[]>("order", []),
-    [later, saveLater] = usePref<string[]>("later", []),
+    [later, saveLater] = useLater(api, toast),
     [showHidden, reveal] = useState(false),
     [menu, setMenu] = useState<{
       post?: string;
@@ -1005,6 +1119,19 @@ export function Reader({ api }: { api: ReaderApi }) {
     rev = useRef(0);
   const { posts, prefs } = data;
   const laterIds = new Set(later);
+  const translations = useMemo<ListTranslations>(
+    () => new Map(),
+    [
+      scope,
+      prefs.auto,
+      prefs.list,
+      prefs.skip,
+      prefs.target,
+      prefs.model?.provider,
+      prefs.model?.model,
+      prefs.cache,
+    ],
+  );
   const rank = (f: Feed) =>
     order.includes(f.id) ? order.indexOf(f.id) : Infinity;
   const feeds = data.feeds
@@ -1017,7 +1144,7 @@ export function Reader({ api }: { api: ReaderApi }) {
   const inSettings = edit === "settings" || edit === "health";
   const failures = feeds.filter((f) => f.error).length;
   const positions = useRef(
-      new Map<string, { id: string; limit: number; top: number }>(),
+      new Map<string, { id: string; limit: number; position: ListPosition }>(),
     ),
     activeRefresh = useRef(false);
   function toggle(set: (items: string[]) => void, items: string[], id: string) {
@@ -1070,7 +1197,7 @@ export function Reader({ api }: { api: ReaderApi }) {
         document.visibilityState === "visible" &&
         main.current?.getClientRects().length
       )
-        reload(false, data.revision).catch(() => {});
+        reload().catch(() => {});
     };
     const timer = setInterval(tick, 15000);
     document.addEventListener("visibilitychange", tick);
@@ -1090,10 +1217,14 @@ export function Reader({ api }: { api: ReaderApi }) {
     while (running.current < 1 && tasks.current.length) {
       const j = tasks.current.shift()!;
       if (!j.live()) continue;
+      const cached = j.cached();
+      if (cached) {
+        j.complete(cached);
+        continue;
+      }
       running.current++;
       translateVisible(api, { id: j.id, full: false }, j.live)
         .then(({ lines, errors }) => {
-          if (!j.live()) return;
           j.complete(lines, errors.find(Boolean));
         })
         .finally(() => {
@@ -1102,21 +1233,38 @@ export function Reader({ api }: { api: ReaderApi }) {
         });
     }
   }
-  async function reload(init = false, revision?: string) {
+  const latestRevision = useRef<string>(undefined);
+  async function reload(init = false, force = false) {
     const id = ++rev.current;
-    let d = await api.snapshot({ revision });
+    const d = await api.snapshot({
+      revision: force ? undefined : latestRevision.current,
+      incremental: true,
+    });
     if (id !== rev.current || d.unchanged) return;
+    latestRevision.current = d.revision;
     setData((old) => {
       const known = new Set(old.posts.map((p) => p.id));
+      let posts = d.posts;
+      if (d.delta) {
+        const replace = new Set([...d.removed, ...posts.map((p) => p.id)]);
+        posts = replace.size
+          ? [...old.posts.filter((p) => !replace.has(p.id)), ...posts].sort(
+              (a, b) =>
+                sortKey(b) - sortKey(a) || (a.ordinal ?? 0) - (b.ordinal ?? 0),
+            )
+          : old.posts;
+      }
       const pending = old.posts.length
         ? new Set(
-            d.posts
+            posts
               .filter((p) => old.pending?.has(p.id) || !known.has(p.id))
               .map((p) => p.id),
           )
         : undefined;
       return {
         ...d,
+        feeds: d.sameFeeds ? old.feeds : d.feeds,
+        posts,
         pending,
         prefs:
           JSON.stringify(old.prefs) === JSON.stringify(d.prefs)
@@ -1380,15 +1528,25 @@ export function Reader({ api }: { api: ReaderApi }) {
       ? posts.find((p) => p.id === sel && !hiddenIds.has(p.id))
       : null) ||
     list[0];
-  const restored = useRef(false);
+  const [restoreList, setRestoreList] = useState<ListPosition | undefined>(() =>
+    savedPosition(scope),
+  );
   useLayoutEffect(() => {
-    if (!data.revision || restored.current || !feed.current) return;
-    restored.current = true;
     const el = feed.current;
-    const top = Number(localStorage.getItem("dsh-feeds.list." + scope) || 0);
-    el.scrollTop = top;
-    if (!top) el.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
-  }, [data.revision]);
+    if (!data.revision || !restoreList || !el) return;
+    const { top, anchor, offset } = restoreList;
+    const row =
+      anchor &&
+      el.querySelector<HTMLElement>(`[data-post="${CSS.escape(anchor)}"]`);
+    if (row)
+      el.scrollTop +=
+        row.getBoundingClientRect().top -
+        el.getBoundingClientRect().top -
+        (offset ?? 0);
+    else if (top) el.scrollTop = top;
+    else el.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+    setRestoreList(undefined);
+  }, [data.revision, restoreList]);
   const translatable =
     current &&
     (foreign.id === current.id
@@ -1503,7 +1661,7 @@ export function Reader({ api }: { api: ReaderApi }) {
         ? beforeSearch.current
         : {
             id: sel,
-            top: feed.current?.scrollTop ?? 0,
+            position: listPosition(feed.current),
             limit,
           },
     );
@@ -1520,9 +1678,7 @@ export function Reader({ api }: { api: ReaderApi }) {
       setLimit(saved.limit);
       if (saved.id && posts.some((p) => p.id === saved.id))
         setSelectedId(saved.id);
-      requestAnimationFrame(() => {
-        if (feed.current) feed.current.scrollTop = saved.top;
-      });
+      setRestoreList(saved.position);
     }
   }
   async function markBatch(items: Article[]) {
@@ -1548,7 +1704,7 @@ export function Reader({ api }: { api: ReaderApi }) {
       return true;
     } catch (e) {
       toast(messageOf(e));
-      await reload();
+      await reload(false, true);
     }
   }
   function choose(p: Article) {
@@ -1869,7 +2025,7 @@ export function Reader({ api }: { api: ReaderApi }) {
   const beforeSearch = useRef<{
     id: string;
     limit: number;
-    top: number;
+    position: ListPosition;
     showHidden: boolean;
     phone: string;
     right: boolean;
@@ -1886,7 +2042,7 @@ export function Reader({ api }: { api: ReaderApi }) {
         expanded,
         id: sel,
         limit,
-        top: feed.current?.scrollTop ?? 0,
+        position: listPosition(feed.current),
       };
       setFocusMode(false);
       setMobileView("mobileList");
@@ -1904,9 +2060,7 @@ export function Reader({ api }: { api: ReaderApi }) {
       expand(saved.expanded);
       setLimit(saved.limit);
       setSelectedId(saved.id);
-      requestAnimationFrame(() => {
-        if (feed.current) feed.current.scrollTop = saved.top;
-      });
+      setRestoreList(saved.position);
     }
     main.current?.focus();
   }
@@ -1984,7 +2138,7 @@ export function Reader({ api }: { api: ReaderApi }) {
         if (e.key === "r") refresh();
         if (current) {
           if (e.key === "s") toggleStar();
-          if (e.key === "b") toggle(saveLater, later, current.id);
+          if (e.key === "b") saveLater(current.id, !laterIds.has(current.id));
           if (e.key === "m") mark(new Set([current.id]), "seen", !current.seen);
           if (e.key === "f") {
             setRightOpen(true);
@@ -2375,7 +2529,7 @@ export function Reader({ api }: { api: ReaderApi }) {
             )
               localStorage.setItem(
                 "dsh-feeds.list." + scope,
-                String(e.currentTarget.scrollTop),
+                JSON.stringify(listPosition(e.currentTarget)),
               );
           }}
         >
@@ -2396,66 +2550,73 @@ export function Reader({ api }: { api: ReaderApi }) {
               )}
             </div>
           )}
-          {list.slice(0, limit).map((p, i) => (
-            <Fragment key={p.id}>
-              {scope === "today" &&
-                p.date < today &&
-                (i === 0 || list[i - 1].date >= today) && (
-                  <div className="day">
-                    {i === 0 && !hasToday
+          <TimelineRows
+            anchor={restoreList?.anchor}
+            items={list.slice(0, limit)}
+            selected={current?.id}
+          >
+            {(p, i) => (
+              <Fragment key={p.id}>
+                {scope === "today" &&
+                  p.date < today &&
+                  (i === 0 || list[i - 1].date >= today) && (
+                    <div className="day">
+                      {i === 0 && !hasToday
+                        ? en
+                          ? "No new posts today · Yesterday"
+                          : "今天暂无更新 · 昨天"
+                        : en
+                          ? "Yesterday"
+                          : "昨天"}
+                    </div>
+                  )}
+                <Row
+                  term={term}
+                  snippet={hits?.get(p.id)}
+                  api={api}
+                  layout={
+                    selectedFeed
+                      ? layout
+                      : listLayout(byId.get(p.feed), layouts, compact)
+                  }
+                  menu={(e) => openMenu(e, ":article", title, p.id)}
+                  saved={laterIds.has(p.id)}
+                  favorite={() => mark(new Set([p.id]), "star", !p.star)}
+                  bookmark={() => saveLater(p.id, !laterIds.has(p.id))}
+                  badge={owner.has(p.feed)}
+                  p={p}
+                  f={byId.get(p.feed)!}
+                  prefs={prefs}
+                  highlight={actions[p.id] === "highlight"}
+                  active={p.id === current?.id}
+                  opened={p.id === opened && p.id === current?.id}
+                  choose={() => choose(p)}
+                  queue={queue}
+                  translations={translations}
+                />
+                {folded.has(p.id) && (
+                  <button
+                    className="link reveal"
+                    aria-expanded={expanded.includes(p.id)}
+                    onClick={() => toggle(expand, expanded, p.id)}
+                  >
+                    {expanded.includes(p.id)
                       ? en
-                        ? "No new posts today · Yesterday"
-                        : "今天暂无更新 · 昨天"
-                      : en
-                        ? "Yesterday"
-                        : "昨天"}
-                  </div>
+                        ? "Collapse"
+                        : "收起"
+                      : folded.get(p.id)!.similar
+                        ? en
+                          ? "Show similar items"
+                          : "展开相似内容"
+                        : en
+                          ? "More from this author"
+                          : "展开连续动态"}{" "}
+                    · {folded.get(p.id)!.count}
+                  </button>
                 )}
-              <Row
-                term={term}
-                snippet={hits?.get(p.id)}
-                api={api}
-                layout={
-                  selectedFeed
-                    ? layout
-                    : listLayout(byId.get(p.feed), layouts, compact)
-                }
-                menu={(e) => openMenu(e, ":article", title, p.id)}
-                saved={laterIds.has(p.id)}
-                favorite={() => mark(new Set([p.id]), "star", !p.star)}
-                bookmark={() => toggle(saveLater, later, p.id)}
-                badge={owner.has(p.feed)}
-                p={p}
-                f={byId.get(p.feed)!}
-                prefs={prefs}
-                highlight={actions[p.id] === "highlight"}
-                active={p.id === current?.id}
-                opened={p.id === opened && p.id === current?.id}
-                choose={() => choose(p)}
-                queue={queue}
-              />
-              {folded.has(p.id) && (
-                <button
-                  className="link reveal"
-                  aria-expanded={expanded.includes(p.id)}
-                  onClick={() => toggle(expand, expanded, p.id)}
-                >
-                  {expanded.includes(p.id)
-                    ? en
-                      ? "Collapse"
-                      : "收起"
-                    : folded.get(p.id)!.similar
-                      ? en
-                        ? "Show similar items"
-                        : "展开相似内容"
-                      : en
-                        ? "More from this author"
-                        : "展开连续动态"}{" "}
-                  · {folded.get(p.id)!.count}
-                </button>
-              )}
-            </Fragment>
-          ))}
+              </Fragment>
+            )}
+          </TimelineRows>
           {list.length > limit && <More load={() => setLimit(limit + 80)} />}
           {term && (searching || !hits || !list.length) && (
             <div className="day" role="status">
@@ -2586,7 +2747,7 @@ export function Reader({ api }: { api: ReaderApi }) {
                 current.id !== cleared
                   ? () => {
                       setCleared(current.id);
-                      saveLater((old) => old.filter((id) => id !== current.id));
+                      saveLater(current.id, false);
                       toast(
                         en
                           ? "Finished · Removed from Read later"
@@ -2771,7 +2932,7 @@ export function Reader({ api }: { api: ReaderApi }) {
                     : en
                       ? "Read later"
                       : "稍后阅读",
-                  () => toggle(saveLater, later, target.id),
+                  () => saveLater(target.id, !laterIds.has(target.id)),
                   "B",
                 )}
                 {command(

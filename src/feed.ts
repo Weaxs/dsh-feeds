@@ -6,7 +6,7 @@ type HtmlNode = {
   children?: HtmlNode[];
   next?: unknown;
 };
-import type { Block, ParsedFeed, Subscription } from "./types.ts";
+import type { Block, Item, ParsedFeed, Subscription } from "./types.ts";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { parseDocument } from "htmlparser2";
 import { decodeHTML, escapeAttribute } from "entities";
@@ -31,6 +31,10 @@ function parse(s: string) {
     attributeNamePrefix: "@",
     parseTagValue: false,
     trimValues: true,
+    stopNodes: [
+      "feed.entry.content[type=xhtml]",
+      "feed.entry.summary[type=xhtml]",
+    ],
     processEntities: false,
     htmlEntities: false,
   }).parse(s);
@@ -86,7 +90,11 @@ export function extractArticle(html: string, base: string) {
   }
   return best;
 }
-export function blocks(html: string | HtmlNode, base: string) {
+export function blocks(
+  html: string | HtmlNode,
+  base: string,
+  mode: "html" | "xhtml" | "legacy" = "html",
+) {
   let out: Block[] = [],
     buf = "";
   let anchors: NonNullable<Block["anchors"]> = [];
@@ -96,13 +104,18 @@ export function blocks(html: string | HtmlNode, base: string) {
     anchors = [];
     buf = "";
   }
-  function walk(node: HtmlNode) {
+  function walk(node: HtmlNode, parentBase = base) {
     if (node.type === "text") {
       buf += node.data ?? "";
       return;
     }
-    let name = node.name ?? "",
-      a = node.attribs || {};
+    const tag = node.name ?? "";
+    const name = mode === "xhtml" ? tag.slice(tag.lastIndexOf(":") + 1) : tag;
+    const a = node.attribs || {};
+    const currentBase =
+      mode === "xhtml" && a["xml:base"]
+        ? webUrl(a["xml:base"], parentBase) || parentBase
+        : parentBase;
     if (["style", "script", "noscript", "form", "iframe", "svg"].includes(name))
       return;
     if (name === "pre" || (name === "code" && !clean(buf) && !node.next)) {
@@ -117,7 +130,7 @@ export function blocks(html: string | HtmlNode, base: string) {
     }
     if (name === "img" || name === "video") {
       let source = a["data-src"] || a.src || a.poster;
-      let url = source && webUrl(source, base);
+      let url = source && webUrl(source, currentBase);
       if (url && url.startsWith("https:")) {
         flush();
         out.push({ [a.src && name === "video" ? "video" : "image"]: url });
@@ -128,16 +141,16 @@ export function blocks(html: string | HtmlNode, base: string) {
       /^(p|div|br|li|h[1-6]|pre|blockquote|hr|tr|figure|section)$/.test(name);
     if (br) flush();
     if (name === "a" && a.href) {
-      const url = webUrl(a.href, base);
+      const url = webUrl(a.href, currentBase, mode !== "legacy");
       const start = buf.length;
-      for (const child of node.children || []) walk(child);
+      for (const child of node.children || []) walk(child, currentBase);
       if (url && buf.length > start && buf.slice(start).trim() !== url)
         anchors.push({ label: clean(buf.slice(start)), url });
       return;
     }
     if (name === "li") buf += "• ";
     const start = out.length;
-    for (let child of node.children || []) walk(child);
+    for (let child of node.children || []) walk(child, currentBase);
     if (br) flush();
     if (/^h[1-6]$/.test(name) && out[start]?.text) out[start].heading = true;
     if (name === "blockquote") for (const b of out.slice(start)) b.quote = true;
@@ -157,93 +170,118 @@ export function parseFeed(
     root = atom || d.rss?.channel || d["rdf:RDF"]?.channel;
   if (!root) throw Error("未识别到 RSS 或 Atom 内容，请确认地址及实例状态");
   const title = text(root.title) || new URL(url).hostname;
-  const items = array(atom ? root.entry : root.item || d["rdf:RDF"]?.item).map(
-    (e) => {
-      let link = atom
-        ? array(e.link).find((l) => !l["@rel"] || l["@rel"] === "alternate")?.[
-            "@href"
-          ]
-        : e.link;
-      let href = text(link) ? webUrl(text(link), url) : "";
-      let name = text(e.title);
-      let content =
-        e["content:encoded"] || e.content || e.description || e.summary;
-      let body = blocks(text(content), href || url);
-      let raw = body
-        .map((b) => (b.code ? "" : b.text))
-        .filter(Boolean)
-        .join("\n");
-      let media = [
-        ...array(e["media:thumbnail"]),
-        ...array(e["media:content"]),
-        ...array(e.enclosure),
-      ].find(
-        (m) => m?.["@url"] && (!m["@type"] || m["@type"].startsWith("image")),
-      );
-      let image =
-        body.find((b) => b.image)?.image || webUrl(text(media?.["@url"]));
-      if (image && !image.startsWith("https:")) image = "";
-      if (!body.some((b) => b.image)) {
-        const photos = [
-          ...new Set(
-            [...array(e["media:content"]), ...array(e.enclosure)]
-              .filter(
-                (m) =>
-                  m?.["@medium"] === "image" ||
-                  m?.["@type"]?.startsWith("image/"),
-              )
-              .map((m) => webUrl(text(m["@url"]), href || url))
-              .filter((src): src is string => !!src?.startsWith("https:")),
-          ),
-        ];
-        if (photos.length) body.unshift(...photos.map((image) => ({ image })));
-        else if (image) body.unshift({ image });
+  const entries = array(atom ? root.entry : root.item || d["rdf:RDF"]?.item);
+  const feedBase =
+    atom && text(atom["@xml:base"]) ? webUrl(text(atom["@xml:base"]), url) : "";
+  function readItem(e: (typeof entries)[number], legacy = false): Item {
+    let link = atom
+      ? array(e.link).find((l) => !l["@rel"] || l["@rel"] === "alternate")?.[
+          "@href"
+        ]
+      : e.link;
+    let href = text(link) ? webUrl(text(link), url, !legacy) : "";
+    let name = text(e.title);
+    const full = e["content:encoded"] || e.content;
+    const summary = e.description || e.summary;
+    function readBody(content: typeof full) {
+      const xhtml = atom && content?.["@type"] === "xhtml";
+      // Older XML parsing ignored nested elements and stripped URL fragments.
+      if (legacy)
+        return blocks(xhtml ? "" : text(content), href || url, "legacy");
+      if (!xhtml) return blocks(text(content), href || url);
+      let xmlBase = feedBase;
+      for (const node of [e, content]) {
+        const value = text(node["@xml:base"]);
+        if (value) xmlBase = webUrl(value, xmlBase || url) || xmlBase;
       }
-      const movie = array(e.enclosure)
-        .concat(array(e["media:content"]))
-        .find((m) => m?.["@type"]?.startsWith("video/"));
-      const video = movie && webUrl(movie["@url"], href || url);
-      if (video?.startsWith("https:") && !body.some((b) => b.video === video))
-        body.push({ video });
-      const social =
-        ["x", "instagram", "jike", "zhihu"].includes(kind) ||
-        /\/(twitter|instagram|jike)\/user\/|\/zhihu\/people\/activities\//i.test(
-          url,
-        ) ||
-        /^https?:\/\/(?:www\.)?(?:twitter\.com|x\.com|m\.okjike\.com)\//i.test(
-          href,
-        );
-      if (!raw && name) body.push({ text: name });
-      const date =
-        Date.parse(text(e.published || e.pubDate || e["dc:date"])) || 0;
-      // Keep the original identity for legacy items without a GUID or link.
-      const id = hash(
-        identityUrl,
-        text(e.guid || e.id) ||
-          href || [
-            name,
-            Date.parse(
-              text(e.published || e.pubDate || e.updated || e["dc:date"]),
-            ) || 0,
-            raw,
-          ],
+      return blocks(
+        parseDocument(val(content), { xmlMode: true }),
+        xmlBase || href || url,
+        "xhtml",
       );
-      const excerpt = (raw || name).slice(0, social ? 600 : 180);
-      return {
-        id,
-        title: name || excerpt.slice(0, 60) || "无标题",
-        excerpt,
-        date,
+    }
+    let body = readBody(full || summary);
+    const summaryOnly = !full || body.length === 0;
+    if (!legacy && full && !body.length && summary) body = readBody(summary);
+    let raw = body
+      .map((b) => (b.code ? "" : b.text))
+      .filter(Boolean)
+      .join("\n");
+    let media = [
+      ...array(e["media:thumbnail"]),
+      ...array(e["media:content"]),
+      ...array(e.enclosure),
+    ].find(
+      (m) => m?.["@url"] && (!m["@type"] || m["@type"].startsWith("image")),
+    );
+    let image =
+      body.find((b) => b.image)?.image || webUrl(text(media?.["@url"]));
+    if (image && !image.startsWith("https:")) image = "";
+    if (!body.some((b) => b.image)) {
+      const photos = [
+        ...new Set(
+          [...array(e["media:content"]), ...array(e.enclosure)]
+            .filter(
+              (m) =>
+                m?.["@medium"] === "image" ||
+                m?.["@type"]?.startsWith("image/"),
+            )
+            .map((m) => webUrl(text(m["@url"]), href || url))
+            .filter((src): src is string => !!src?.startsWith("https:")),
+        ),
+      ];
+      if (photos.length) body.unshift(...photos.map((image) => ({ image })));
+      else if (image) body.unshift({ image });
+    }
+    const movie = array(e.enclosure)
+      .concat(array(e["media:content"]))
+      .find((m) => m?.["@type"]?.startsWith("video/"));
+    const video = movie && webUrl(movie["@url"], href || url);
+    if (video?.startsWith("https:") && !body.some((b) => b.video === video))
+      body.push({ video });
+    const social =
+      ["x", "instagram", "jike", "zhihu"].includes(kind) ||
+      /\/(twitter|instagram|jike)\/user\/|\/zhihu\/people\/activities\//i.test(
+        url,
+      ) ||
+      /^https?:\/\/(?:www\.)?(?:twitter\.com|x\.com|m\.okjike\.com)\//i.test(
         href,
-        image,
-        social,
-        video: body.some((b) => b.video),
-        duration: text(e["itunes:duration"]),
-        body,
-        author: text(e.author?.name || e["dc:creator"] || e.author),
-      };
-    },
-  );
+      );
+    if (!raw && name) body.push({ text: name });
+    const date =
+      Date.parse(text(e.published || e.pubDate || e["dc:date"])) || 0;
+    const guid = text(e.guid || e.id);
+    const fallbackDate =
+      Date.parse(text(e.published || e.pubDate || e.updated || e["dc:date"])) ||
+      0;
+    const id = hash(identityUrl, guid || href || [name, fallbackDate, raw]);
+    let previous: Item["legacy"];
+    if (!legacy && !guid) {
+      const old = readItem(e, true);
+      if (href || old.id !== id)
+        previous = { id: old.id, title: old.title, bodyHash: hash(old.body) };
+    }
+    const excerpt = (raw || name).slice(0, social ? 600 : 180);
+    return {
+      id,
+      title: name || excerpt.slice(0, 60) || "无标题",
+      excerpt,
+      date,
+      href,
+      ...(previous ? { legacy: previous } : {}),
+      ...(href && (guid ? guid === href.split("#")[0] : !href.includes("#"))
+        ? { exactHref: true }
+        : {}),
+      ...(!social && href ? { summaryOnly } : {}),
+      image,
+      social,
+      video: body.some((b) => b.video),
+      duration: text(e["itunes:duration"]),
+      body,
+      author: text(e.author?.name || e["dc:creator"] || e.author),
+    };
+  }
+  const items = entries.map((e) => readItem(e));
   const home = text(
     atom
       ? array(root.link).find((l) => !l["@rel"] || l["@rel"] === "alternate")?.[

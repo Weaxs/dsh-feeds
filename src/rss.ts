@@ -1,19 +1,28 @@
 import { parseFeed, parseJike } from "./feed.ts";
-import { download } from "./net.ts";
+import type { ParsedFeed, Validators } from "./types.ts";
+import { type ConditionalRequest, download } from "./net.ts";
 export async function readRSS(
   url: string,
   kind: string,
   hub: string,
   identityUrl: string,
   strictHub: boolean,
-) {
+  previous?: Validators,
+): Promise<ParsedFeed> {
   try {
-    return parseFeed(
-      await download(url, kind === "rss" ? "" : hub),
+    const request: ConditionalRequest = { previous };
+    const xml = await download(
       url,
-      kind,
-      identityUrl,
+      kind === "rss" ? "" : hub,
+      0,
+      false,
+      request,
     );
+    if (request.unchanged) return { title: "", items: [], unchanged: true };
+    return {
+      ...parseFeed(xml, url, kind, identityUrl),
+      validators: request.current,
+    };
   } catch (error) {
     if (strictHub) throw error;
     const id =

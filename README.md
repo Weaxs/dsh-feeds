@@ -49,7 +49,7 @@ In **Add feed**, choose **Find an author across platforms**. Search sends the na
 
 Install Google Chrome on the machine running DSH. Leave the feed dialog open and sign in yourself in the dedicated Chrome window. Instagram opens a dedicated Chrome window without automation by default so you can complete verification manually. Quit it after signing in. For other platforms, Feeds detects the account controls and closes the window automatically. If it stays open, quit that Chrome instance (⌘Q on macOS, Alt+F then X on Windows). To switch accounts or sign in without automation, uncheck **Close dedicated Chrome after sign-in** before opening Chrome. Feeds retries the preview after Chrome exits and reuses the session next time. Your everyday browser profile stays separate.
 
-Browser feeds only capture what the profile page shows. Sites can limit access, omit older posts, or change their layout. If a source pauses, click the failure count at the bottom of the sidebar to retry it in **Subscription health**. To use [RSSHub](https://docs.rsshub.app/) instead, choose a supported route under **Advanced** before subscribing. For X quotes, **View original** opens the outer post. The quote links to the source post and its article when Chrome receives those links.
+Browser feeds only capture what the profile page shows. Sites can limit access, omit older posts, or change their layout. Click the failure count at the bottom of the sidebar to see the next retry or retry a feed yourself in **Subscription health**. With background refresh enabled, Feeds retries rate limits and empty timelines after two hours, then four, then eight hours. Other temporary browser errors retry after one hour, then two, four and eight hours. Sign-in requests, permission errors and access denials pause automatic retries until you take action. To use [RSSHub](https://docs.rsshub.app/) instead, choose a supported route under **Advanced** before subscribing. For X quotes, **View original** opens the outer post. The quote links to the source post and its article when Chrome receives those links.
 
 ### Switch RSSHub instances
 
@@ -92,7 +92,7 @@ Feeds remembers your last source, selected post and reading position on this dev
 - Right-click a feed to mute it for seven days or indefinitely. Muted feeds keep refreshing and stay available directly, in Starred and in Read Later. Their posts stop appearing in combined lists and unread counts.
 - Use **Refresh all feeds** beside the sidebar title to check every active subscription. Press **R** to refresh only the current scope. In Starred and Read Later this checks just the active feeds represented in that collection. Empty collections make no requests.
 - **Subscription health** in Reading settings lists sign-in problems, failed requests and feeds with no successful refresh for seven days.
-- In **Read later**, a read post leaves the queue after the end stays visible for three seconds. It stays open until you move on. Stars are preserved. For bookmarked articles, **Save full text offline** fetches and caches the text on this device. Images and videos may still need a connection. Changes to the source text or link invalidate the saved copy.
+- In **Read later**, a read post leaves the queue after the end stays visible for three seconds. Linked summaries stay in the queue until you load the full text or remove them with **B**. For older entries with unknown content type, Feeds also keeps one-screen previews and text matching the excerpt. The open item stays visible until you move on. Stars are preserved. For bookmarked articles, **Save full text offline** fetches and caches the text on this device. Images and videos may still need a connection. Changes to the source text or link invalidate the saved copy.
 
 ## A few shortcuts
 
@@ -111,17 +111,18 @@ Right-click a feed or group to rename it or mark it read. **Unsubscribe** remove
 <summary>Reading history, filters, and refresh timing</summary>
 
 - Opening a post marks it read. In the regular view, the first post also counts as read after about eight seconds of focused reading. In unread-only mode, open a post to mark it read.
-- On first import, dated posts older than 24 hours start as read. Unsubscribing keeps starred posts, posts on this device’s Read Later list, and their cached translations. Other posts from that feed are deleted. Subscribe again to reconnect saved posts.
+- On first import, dated posts older than 24 hours start as read. Unsubscribing keeps starred posts, posts protected by any Read Later list registered with this library, and their cached translations. Other posts from that feed are deleted. Subscribe again to reconnect saved posts.
 - **List actions → Find duplicates with AI** asks before sending the indicated number of titles and excerpts to the selected model. Usage may incur charges. Review matches by expanding them or choose **Undo AI grouping**. This only changes the current view. Changing the comparison set clears the groups.
 - Duplicate grouping and AI filtering are optional. A filter sends source names, titles, and excerpts to your model. Starred and saved posts stay visible. Clear the rule to stop filtering.
-- Feeds checks RSS and RSSHub every 30 minutes and browser sources hourly while the DSH host is running. Previews and refreshes start in headless Chrome. If X returns HTTP 403 on navigation or no original posts, Feeds retries in a minimized window and shares it across consecutive X refreshes. Signing in opens a visible window. You can switch off background refresh for X or for all sources. Quitting DSH pauses refresh.
+- Feeds checks RSS and RSSHub every 30 minutes and browser sources hourly while the DSH host is running. When a feed supplies an ETag or Last-Modified date, Feeds can check for changes without downloading unchanged content. Browser previews and refreshes start in headless Chrome. If X returns HTTP 403 on navigation or no original posts, Feeds retries in a minimized window and shares it across consecutive X refreshes. Signing in opens a visible window. You can switch off background refresh for X or for all sources. Quitting DSH pauses refresh.
 
 </details>
 
 <details>
 <summary>Local data and privacy</summary>
 
-- The library lives in `DSH_HOME/storages/dsh-feeds/reader.sqlite`. The dedicated Chrome session lives in `x-chrome` beside it. Feeds doesn’t export cookies. Reading position, layout, and Read Later are local to the client.
+- The library lives in `DSH_HOME/storages/dsh-feeds/reader.sqlite`. The dedicated Chrome session lives in `x-chrome` beside it. Feeds doesn’t export cookies. Reading position, layout, and Read Later are local to the client. Each client sends its Read Later post IDs and a random client identifier to the DSH host to protect those posts during unsubscribe. After upgrading, open Feeds once on each client before unsubscribing elsewhere.
+- Feeds builds a local text index in the background. It takes extra disk space. You can still search while the index builds, including one- and two-character queries.
 - Changing models keeps existing translations for the same text and target language. New translations use the selected model. Unused translations expire after seven days. Opening the post again can translate it again. Disabling the cache skips reads and writes while cleanup continues.
 - Feed requests accept public HTTP(S) URLs and an explicitly configured local RSSHub instance. The response limit is 12 MiB. Domains resolved by a local TUN proxy to `198.18.0.0/15` work without extra settings. Direct URLs using those IP addresses are blocked.
 - The DSH host fetches HTTPS images from `*.sinaimg.cn` with a Weibo Referer and no cookies. Other remote images and videos load directly from their hosts.

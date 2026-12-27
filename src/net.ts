@@ -1,17 +1,35 @@
+import type { Validators } from "./types.ts";
 import { lookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import ip from "ipaddr.js";
 import { webUrl, weiboPhoto } from "./common.ts";
+export type ConditionalRequest = {
+  previous?: Validators;
+  current?: Validators;
+  unchanged?: boolean;
+};
 export async function download(
   url: string,
   hub = "",
   hops = 0,
   profile: "jike" | "xhsBrowser" | false = false,
+  conditional?: ConditionalRequest,
 ): Promise<string> {
   const u = new URL(url);
   if (!webUrl(url) || hops > 5) throw Error("订阅地址或重定向无效");
-  const res = await openResponse(u, hub);
+  const previous = conditional?.previous;
+  const validators = previous?.url === u.href ? previous : undefined;
+  const res = await openResponse(u, hub, false, validators);
+  if (
+    res.statusCode === 304 &&
+    conditional &&
+    (validators?.etag || validators?.modified)
+  ) {
+    res.resume();
+    conditional.unchanged = true;
+    return "";
+  }
   if (
     res.statusCode &&
     res.statusCode >= 300 &&
@@ -65,7 +83,7 @@ export async function download(
       )
         throw Error("请检查主页地址和平台");
     }
-    return download(next.href, "", hops + 1, profile);
+    return download(next.href, "", hops + 1, profile, conditional);
   }
   if (profile) {
     res.destroy();
@@ -88,6 +106,12 @@ export async function download(
     res.destroy();
     throw Error("HTTP " + res.statusCode + " · 请检查订阅地址或实例状态");
   }
+  if (conditional)
+    conditional.current = {
+      url: u.href,
+      etag: res.headers.etag,
+      modified: res.headers["last-modified"],
+    };
   const buf = await readBody(res);
   const charset =
     /charset=["']?([\w-]+)/i.exec(res.headers["content-type"] ?? "")?.[1] ||
@@ -106,7 +130,12 @@ export function publicDestination(host: string, address: string) {
       ipAddress.match(ip.parse("198.18.0.0"), 15))
   );
 }
-async function openResponse(u: URL, hub: string, image = false) {
+async function openResponse(
+  u: URL,
+  hub: string,
+  image = false,
+  validators?: Validators,
+) {
   const host = u.hostname.replace(/^\[|\]$/g, "");
   const results = await lookup(host, { all: true });
   const local =
@@ -138,6 +167,12 @@ async function openResponse(u: URL, hub: string, image = false) {
                 Accept: "image/*",
               }
             : {
+                ...(validators?.etag
+                  ? { "If-None-Match": validators.etag }
+                  : {}),
+                ...(validators?.modified
+                  ? { "If-Modified-Since": validators.modified }
+                  : {}),
                 "User-Agent": "DSH-Feeds/0.1 RSS Reader",
                 Accept:
                   "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",

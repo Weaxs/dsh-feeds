@@ -1,9 +1,9 @@
 import { AuthorSearch } from "./author-search.tsx";
 import { platform } from "./extras.tsx";
 import type { Model, Preferences, ReaderApi, Feed } from "./types.ts";
-import { automatic, detect, health } from "./flow.ts";
+import { automatic, detect, health, nextRefresh } from "./flow.ts";
 import { chromeExit, useCopy, messageOf } from "./i18n.ts";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { ArrowLeft, X, RefreshCw, Download, Upload } from "lucide-react";
 import {
   browserIssues,
@@ -144,7 +144,8 @@ export function Form({
   }
   const file = useRef<HTMLInputElement>(null),
     entry = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  // Keep Escape in sync with the enabled controls on the first preview frame.
+  useLayoutEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busy && !lookup) {
         if (settings) (e.composedPath()[0] as HTMLElement)?.blur?.();
@@ -774,6 +775,17 @@ export function Form({
                           ? "No successful refresh in 7 days"
                           : "超过 7 天未成功刷新"
                         : errorText(f.error)}
+                    {f.error &&
+                      prefs.background &&
+                      (f.kind !== "xBrowser" || prefs.backgroundX) &&
+                      Number.isFinite(nextRefresh(f)) && (
+                        <div>
+                          {en ? "Next retry · " : "下次重试 · "}
+                          {new Date(nextRefresh(f)).toLocaleString(
+                            en ? "en-US" : "zh-CN",
+                          )}
+                        </div>
+                      )}
                   </div>
                 </div>
                 <button

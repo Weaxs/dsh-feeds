@@ -945,3 +945,276 @@ test(
     );
   },
 );
+
+async function readerFixture(t: import("node:test").TestContext) {
+  const { outputFiles } = await build({
+    entryPoints: ["test/fixtures/reader.tsx"],
+    jsx: "automatic",
+    loader: { ".css": "text" },
+    bundle: true,
+    write: false,
+  });
+  const browser = await chromium.launch({
+    channel: "chrome",
+    chromiumSandbox: true,
+  });
+  t.after(() => browser.close());
+  return { browser, outputFiles };
+}
+test(
+  "Escape closes the subscription form as soon as the preview is ready",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles, browser } = await readerFixture(t);
+    const page = await browser.newPage();
+    await servePhotoFixture(page);
+    await page.goto("http://localhost:9123/?empty&en");
+    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.locator("article .empty .primary").click();
+    const form = page.getByRole("dialog");
+    await form.evaluate((el) => {
+      // Deliver Escape on the first ready DOM update, before another frame.
+      const observer = new MutationObserver(() => {
+        if (
+          !el.querySelector(".preview") ||
+          !el.querySelector(".primary.push:enabled")
+        )
+          return;
+        observer.disconnect();
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            composed: true,
+          }),
+        );
+      });
+      observer.observe(el, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+      });
+    });
+    await page.getByText("Preview an example").press("Enter");
+    await form.waitFor({ state: "detached", timeout: 2000 });
+    assert.equal(await page.evaluate(() => window.state.feeds.length), 0);
+  },
+);
+test(
+  "Read Later keeps a one-screen preview and protects local bookmarks on startup",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles, browser } = await readerFixture(t);
+    for (const locale of ["zh", "en"]) {
+      const page = await browser.newPage({
+        viewport: { width: 1280, height: 740 },
+      });
+      await servePhotoFixture(page);
+      await page.goto("http://localhost:9123/?layout&preview&" + locale);
+      await page.clock.install();
+      await page.evaluate(() =>
+        localStorage.setItem("dsh-feeds.later", '["a"]'),
+      );
+      await page.addScriptTag({ content: outputFiles[0].text });
+      await page.locator("#nav .nav").nth(2).click();
+      await page.locator(".copy .paragraph").first().waitFor();
+      await page.waitForTimeout(150);
+      await page.clock.fastForward(4100);
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem("dsh-feeds.later")),
+        '["a"]',
+      );
+      assert.ok(await page.evaluate(() => window.calls.includes("protect:a")));
+      await page.locator("main").press("b");
+      await page.waitForFunction(
+        () => window.calls.includes("protect:"),
+        null,
+        { timeout: 2000 },
+      );
+      await page.goto(
+        "http://localhost:9123/?layout&preview&complete&" + locale,
+      );
+      await page.evaluate(() =>
+        localStorage.setItem("dsh-feeds.later", '["a"]'),
+      );
+      await page.addScriptTag({ content: outputFiles[0].text });
+      await page.locator("#nav .nav").nth(2).click();
+      await page.locator(".copy .paragraph").first().waitFor();
+      await page.waitForTimeout(150);
+      await page.clock.fastForward(4100);
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem("dsh-feeds.later")),
+        "[]",
+      );
+      await page.close();
+    }
+  },
+);
+
+test(
+  "a long timeline keeps a bounded set of rows while scrolling, and marks unloaded items",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles, browser } = await readerFixture(t);
+    const page = await browser.newPage({
+      viewport: { width: 1200, height: 660 },
+    });
+    page.setDefaultTimeout(4000);
+    await servePhotoFixture(page);
+    await page.goto("http://localhost:9123/?en");
+    await page.evaluate(() => localStorage.setItem("dsh-feeds.limit", "800"));
+    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.locator("#feed .row").first().waitFor();
+    await page.evaluate(() => {
+      window.state.posts = Array.from({ length: 900 }, (_, i) => ({
+        ...window.state.posts[0],
+        title: "Story " + i,
+        id: String(i),
+      }));
+      window.state.revision = "many";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.locator(".arrivals").click();
+    const feed = page.locator("#feed");
+    for (let i = 1; i <= 7; i++) {
+      await feed.evaluate((el) => (el.scrollTop = el.scrollHeight));
+      await page
+        .getByText("Story " + i * 80, { exact: true })
+        .first()
+        .waitFor({ state: "attached" });
+    }
+    await page.waitForTimeout(200);
+    assert.ok((await feed.locator(".row").count()) <= 320);
+    await feed.evaluate((el) => (el.scrollTop = 0));
+    await feed
+      .locator(".row")
+      .first()
+      .getByText("Story 0", { exact: true })
+      .waitFor();
+    await page.locator("main").press("Control+Shift+A");
+    await page.getByText(/Mark all read.*900/).click();
+    assert.equal(
+      await page.evaluate(
+        () => (window.marks.at(-1) as { ids: string[] }).ids.length,
+      ),
+      900,
+    );
+  },
+);
+
+test(
+  "virtual pages restore the same compact row and translate each preview once",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles, browser } = await readerFixture(t);
+    const page = await browser.newPage({
+      viewport: { width: 1200, height: 660 },
+    });
+    page.setDefaultTimeout(4000);
+    await servePhotoFixture(page);
+    const feed = page.locator("#feed");
+    const mount = async (mode: string) => {
+      await page.goto("http://localhost:9123/?timeline&" + mode);
+      await page.evaluate(() => {
+        localStorage.setItem("dsh-feeds.limit", "800");
+        localStorage.setItem("dsh-feeds.compact", "true");
+      });
+      await page.addScriptTag({ content: outputFiles[0].text });
+      await feed.locator(".row").first().waitFor();
+    };
+    await mount("listTranslation");
+    await page.waitForFunction(() => window.calls.includes("row0"));
+    await page.evaluate(() => {
+      window.state.prefs.background = true;
+      window.state.revision = "background";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.waitForTimeout(1150);
+    assert.equal(
+      await page.evaluate(
+        () => window.calls.filter((id) => id === "row0").length,
+      ),
+      1,
+    );
+    await page.evaluate(() => (window.calls = []));
+    await feed.evaluate((el) => (el.scrollTop = 14000));
+    await page.waitForFunction(() =>
+      window.calls.some((id) => id.startsWith("row")),
+    );
+    const first = await page.evaluate(() =>
+      window.calls.find((id) => id.startsWith("row"))!,
+    );
+    await feed.evaluate((el) => (el.scrollTop = 0));
+    await feed.getByText("翻译", { exact: true }).first().waitFor();
+    await feed.evaluate((el) => (el.scrollTop = 14000));
+    await page.waitForTimeout(1300);
+    const calls = await page.evaluate(
+      (id) => window.calls.filter((i) => i === id).length,
+      first,
+    );
+    await mount("en");
+    const top = () =>
+      feed.evaluate(
+        (el) =>
+          [...el.querySelectorAll(".row")]
+            .find(
+              (row) =>
+                row.getBoundingClientRect().bottom >
+                el.getBoundingClientRect().top,
+            )
+            ?.querySelector("h3")?.textContent,
+      );
+    for (let i = 0; i < 12; i++) {
+      await feed.evaluate((el) => (el.scrollTop += 1100));
+      await page.waitForTimeout(75);
+    }
+    await page.waitForTimeout(200);
+    const before = await top();
+    assert.ok(before?.startsWith("Story "));
+    await mount("en");
+    await page.waitForTimeout(250);
+    assert.equal(await top(), before);
+    assert.equal(calls, 1);
+  },
+);
+
+test(
+  "two tabs keep both bookmarks and scrolling a long summary does not finish it",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles, browser } = await readerFixture(t);
+    const context = await browser.newContext({
+      viewport: { width: 1220, height: 580 },
+    });
+    const pages = [await context.newPage(), await context.newPage()];
+    for (const page of pages) {
+      page.setDefaultTimeout(4000);
+      await servePhotoFixture(page);
+      await page.goto("http://localhost:9123/?mixed&preview");
+      await page.addScriptTag({ content: outputFiles[0].text });
+      await page.locator("#feed .row").first().waitFor();
+    }
+    for (const [i, page] of pages.entries()) {
+      await page.bringToFront();
+      const row = page.locator("#feed .row").nth(i);
+      await row.hover();
+      await row.locator(".rowSave").click();
+    }
+    const page = pages[1];
+    await page.waitForFunction(() => window.calls.includes("protect:a,b"));
+    await page.goto("http://localhost:9123/?layout&summary");
+    await page.clock.install();
+    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.locator("#nav .nav").nth(2).click();
+    await page.locator(".copy .paragraph").first().waitFor();
+    await page
+      .locator("#reader")
+      .evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await page.waitForTimeout(250);
+    await page.clock.fastForward(4100);
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem("dsh-feeds.later")),
+      '["a","b"]',
+    );
+  },
+);

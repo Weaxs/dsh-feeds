@@ -13,6 +13,7 @@ export type Feed = Subscription & {
   error: string;
   updated: number;
   attempt: number;
+  failures?: number;
   archived?: number;
 };
 export type Block = {
@@ -38,6 +39,11 @@ export type Item = {
   minutes?: number;
   social?: boolean;
   folded?: boolean;
+  summaryOnly?: boolean;
+  exactHref?: boolean;
+  parsedId?: string;
+  fragmentSource?: string;
+  legacy?: { id: string; title: string; bodyHash: string };
   bodyHash?: string;
 };
 export type Article = Omit<Item, "body"> & {
@@ -45,9 +51,13 @@ export type Article = Omit<Item, "body"> & {
   seen: number;
   star: number;
   discovered: number;
+  ordinal?: number;
   related?: Article[];
 };
+export type Validators = { url: string; etag?: string; modified?: string };
 export type ParsedFeed = {
+  validators?: Validators;
+  unchanged?: boolean;
   title: string;
   items: Item[];
   icon?: string;
@@ -104,6 +114,7 @@ export type ReaderApi = Pick<
   (typeof import("./common.ts").methods)[number]
 > & { ask(prompt: string): void; openPlugin(): boolean };
 export type TranslateJob = {
+  cached: () => string[] | undefined;
   id: string;
   live: () => boolean;
   complete: (lines: string[], error?: string) => void;

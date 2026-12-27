@@ -1,5 +1,5 @@
 import type { Page } from "playwright-core";
-import { browserIssues, webUrl } from "../common.ts";
+import { browserIssues, checkBrowserStatus, webUrl } from "../common.ts";
 import { blocks, hash } from "../feed.ts";
 import type { Block, Item, ParsedFeed } from "../types.ts";
 
@@ -97,18 +97,18 @@ export async function readQieman(page: Page, url: string) {
         { timeout: 20000 },
       )
       .catch(() => null),
-    page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 }),
+    page
+      .goto(url, { waitUntil: "domcontentloaded", timeout: 20000 })
+      .then((r) => checkBrowserStatus(r?.status())),
   ]);
   const current = new URL(page.url());
   if (
     current.origin !== profile.origin ||
     current.pathname !== profile.pathname ||
-    current.searchParams.get("spaceUserId") !== user ||
-    response?.status() === 401
+    current.searchParams.get("spaceUserId") !== user
   )
     throw Error(browserIssues.login);
-  if (response?.status() === 403 || response?.status() === 429)
-    throw Error(browserIssues.limited);
+  checkBrowserStatus(response?.status());
   if (!response?.ok()) throw Error("且慢暂时无法加载动态，请稍后重试。");
   return qiemanFeed(url, await response.json());
 }
