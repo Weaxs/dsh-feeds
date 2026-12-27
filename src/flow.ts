@@ -89,16 +89,31 @@ export function detect(input: string, manual = "auto") {
       }[kind] || "",
   };
 }
+export function nextRefresh(f: Pick<Feed, "kind" | "updated"> & Partial<Feed>) {
+  const browser = Object.hasOwn(browserTypes, f.kind);
+  if (
+    browser &&
+    [
+      browserIssues.login,
+      browserIssues.permission,
+      browserIssues.blocked,
+    ].includes(f.error ?? "")
+  )
+    return Infinity;
+  const limited = [
+    browserIssues.limited,
+    browserIssues.empty,
+    browserIssues.noPosts,
+  ].includes(f.error ?? "");
+  const exponent = f.error ? (f.failures || 1) - (limited ? 0 : 1) : 0;
+  const minutes = browser ? 60 * 2 ** Math.min(3, exponent) : 30;
+  return Math.max(f.updated, f.attempt || 0) + minutes * 60000;
+}
 export function due(
   f: Pick<Feed, "kind" | "updated"> & Partial<Feed>,
   now = Date.now(),
 ) {
-  const browser = Object.hasOwn(browserTypes, f.kind);
-  if (browser && Object.values(browserIssues).includes(f.error ?? ""))
-    return false;
-  return (
-    now - Math.max(f.updated, f.attempt || 0) >= (browser ? 60 : 30) * 60000
-  );
+  return now >= nextRefresh(f);
 }
 export function automatic(
   prefs: Partial<Preferences>,
@@ -119,7 +134,6 @@ export function duplicateKey(p: { href?: string; id: string | number }) {
     const u = new URL(p.href ?? "");
     for (const k of [...u.searchParams.keys()])
       if (/^(utm_|fbclid|gclid)/i.test(k)) u.searchParams.delete(k);
-    u.hash = "";
     return u.href;
   } catch {
     return p.id;

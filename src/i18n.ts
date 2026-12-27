@@ -60,6 +60,7 @@ export const english: Record<string, string> = {
   "主页 ID 或小红书完整主页地址": "Profile ID or full Xiaohongshu profile URL",
   "未读到主页动态，请确认登录状态和访问权限。":
     "No posts found. Check your sign-in and access.",
+  [browserIssues.blocked]: "Access denied. Check the dedicated Chrome window.",
   "该平台限制了当前访问，请在浏览器中检查。":
     "Access restricted by this platform. Check in Chrome.",
   "无法打开登录页，请检查网络或取消自动关闭后重试。":

@@ -83,6 +83,22 @@ if (location.search.includes("fresh")) {
     excerpt: "Short post in English " + id,
   }));
 }
+const previewOnly = location.search.includes("preview");
+if (previewOnly) article.seen = 1;
+if (location.search.includes("complete"))
+  Object.assign(article, { summaryOnly: false, seen: 1 });
+if (location.search.includes("summary"))
+  Object.assign(article, { summaryOnly: true, seen: 1 });
+if (location.search.includes("timeline")) {
+  state.posts = Array.from({ length: 800 }, (_, i) => ({
+    ...article,
+    id: "row" + i,
+    title: "Story " + i,
+    excerpt: "A sample article in English.",
+  }));
+  state.prefs.body = false;
+  state.prefs.cache = false;
+}
 window.marks = [];
 window.requests = [];
 const api: Partial<ReaderApi> = {
@@ -175,24 +191,35 @@ const api: Partial<ReaderApi> = {
     return { a: "hide" };
   },
   snapshot: async () => ({
+    delta: false,
+    sameFeeds: false,
+    removed: [],
     ...structuredClone(state),
     ruleScope: state.prefs.rules,
   }),
   article: async ({ id }) => ({
     ...state.posts.find((p) => p.id === id)!,
-    body: demo
-      ? [
-          { text: "Photo story" },
-          ...["one", "two", "three"].map((n) => ({
-            image: "https://example.org/" + n,
-          })),
-        ]
-      : [
-          { text: "这是一段很长的中文内容。".repeat(4) },
-          { text: "First English paragraph" },
-          ...Array.from({ length: 35 }, (_, i) => ({ text: "Paragraph " + i })),
-        ],
+    body: previewOnly
+      ? [{ text: article.excerpt }]
+      : demo
+        ? [
+            { text: "Photo story" },
+            ...["one", "two", "three"].map((n) => ({
+              image: "https://example.org/" + n,
+            })),
+          ]
+        : [
+            { text: "这是一段很长的中文内容。".repeat(4) },
+            { text: "First English paragraph" },
+            ...Array.from({ length: 35 }, (_, i) => ({
+              text: "Paragraph " + i,
+            })),
+          ],
   }),
+  syncLater: async ({ ids }) => {
+    if (previewOnly) window.calls.push("protect:" + ids.join(","));
+    return true;
+  },
   mark: async (req) => {
     window.marks.push(req);
     for (const post of state.posts)

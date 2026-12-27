@@ -227,6 +227,75 @@ export function Gallery({
     </dialog>
   );
 }
+// Virtualize groups of variable-height rows while keeping keyboard selection mounted.
+function TimelinePage({
+  active,
+  count,
+  children,
+}: {
+  active: boolean;
+  count: number;
+  children: () => React.ReactNode;
+}) {
+  const node = useRef<HTMLDivElement>(null);
+  const height = useRef(0);
+  const [near, setNear] = useState(active);
+  useEffect(() => {
+    if (active) {
+      setNear(true);
+      return;
+    }
+    const el = node.current!;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting && el.childElementCount && el.offsetHeight)
+          height.current = el.offsetHeight;
+        setNear(entry.isIntersecting);
+      },
+      { root: el.parentElement, rootMargin: "800px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [active]);
+  const render = active || near;
+  return (
+    <div
+      ref={node}
+      style={render ? undefined : { height: height.current || count * 115 }}
+    >
+      {render && children()}
+    </div>
+  );
+}
+export function TimelineRows({
+  items,
+  selected,
+  anchor,
+  children,
+}: {
+  items: Article[];
+  anchor?: string;
+  selected?: string;
+  children: (p: Article, i: number) => React.ReactNode;
+}) {
+  const pages = [];
+  for (let start = 0; start < items.length; start += 80) {
+    const rows = items.slice(start, start + 80);
+    pages.push(
+      <TimelinePage
+        key={start}
+        count={rows.length}
+        active={
+          items.length <= 80 ||
+          rows.some((p) => p.id === selected || p.id === anchor)
+        }
+      >
+        {() => rows.map((p, i) => children(p, start + i))}
+      </TimelinePage>,
+    );
+  }
+  return pages;
+}
 export function More({ load }: { load: () => void }) {
   const node = useRef<HTMLDivElement>(null);
   useEffect(() => {

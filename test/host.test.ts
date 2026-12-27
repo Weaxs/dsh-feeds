@@ -911,3 +911,180 @@ test("preview checks login after the current browser job releases the profile", 
     { waiting: true },
   );
 });
+
+test("another client cannot delete protected Read Later posts on unsubscribe", async () => {
+  await host.syncLater({ client: "desktop", ids: ["id1", "id2"] });
+  await host.syncLater({ client: "web", ids: ["id2"] });
+  await host.syncLater({ client: "desktop", ids: ["id1"] });
+  await host.syncLater({ client: "web", ids: [] });
+  const deadline = await host.removeFeed({ id, undo: true, later: [] });
+  host.store.expireRemovals(Number(deadline) + 1);
+  assert.deepEqual(
+    host.store.entries().map((p) => p.id),
+    ["id1"],
+  );
+});
+test("incremental snapshots send changed posts and deletions to independent readers", async () => {
+  const before = await host.snapshot();
+  const req = { revision: before.revision, incremental: true };
+  await host.mark({ ids: ["id2"], key: "star", value: true });
+  const change = await host.snapshot(req);
+  assert.equal(change.delta, true);
+  assert.equal(change.sameFeeds, true);
+  assert.deepEqual(change.feeds, []);
+  assert.deepEqual(
+    change.posts?.map((p) => p.id),
+    ["id2"],
+  );
+  assert.equal(change.posts?.[0].star, 1);
+  assert.deepEqual(await host.snapshot(req), change);
+  assert.equal(
+    (await host.snapshot({ revision: before.revision })).posts?.length,
+    2,
+  );
+  await host.removeFeed({ id });
+  const removal = await host.snapshot({
+    revision: change.revision,
+    incremental: true,
+  });
+  assert.equal(removal.sameFeeds, false);
+  assert.equal(removal.feeds?.[0].archived, 1);
+  assert.deepEqual(removal.removed, ["id1"]);
+  assert.deepEqual(removal.posts, []);
+});
+
+test("conditional RSSHub refresh keeps flags and retries with the last valid validators", async (t) => {
+  const { createServer } = await import("node:http");
+  const requests: (string | undefined)[][] = [];
+  const modified = "Sun, 06 Nov 1994 08:49:37 GMT";
+  const server = createServer((req, res) => {
+    requests.push([
+      req.headers["if-none-match"],
+      req.headers["if-modified-since"],
+    ]);
+    if (requests.length === 2)
+      return res.writeHead(200, { ETag: '"bad"' }).end("invalid");
+    if (requests.length === 3) return res.writeHead(304).end();
+    res.writeHead(
+      200,
+      requests.length === 1
+        ? { ETag: '"good"', "Last-Modified": modified }
+        : {},
+    );
+    res.end(
+      "<rss><channel><title>Test</title><item><guid>demo</guid><title>News</title></item></channel></rss>",
+    );
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve()),
+  );
+  t.after(() => server.close());
+  const hub =
+    "http://127.0.0.1:" +
+    (server.address() as import("node:net").AddressInfo).port;
+  host.store.prefs = { ...host.store.prefs, hub };
+  const feed = host.store.save(
+    { ...f, kind: "hub", url: hub + "/demo" },
+    [],
+    true,
+  );
+  const refresh = () => host.refresh({ ids: [feed], report: true });
+  assert.equal((await refresh()).added, 1);
+  const post = host.store.entries().find((p) => p.feed === feed)!;
+  await host.mark({ ids: [post.id], key: "star", value: true });
+  assert.equal((await refresh()).errors.length, 1);
+  assert.deepEqual(await refresh(), { updated: 1, added: 0, errors: [] });
+  assert.equal(host.store.entries().find((p) => p.feed === feed)?.star, 1);
+  assert.equal(host.store.feeds().find((f) => f.id === feed)?.error, "");
+  await refresh();
+  await refresh();
+  const headers = ['"good"', modified];
+  assert.deepEqual(requests, [
+    [undefined, undefined],
+    headers,
+    headers,
+    headers,
+    [undefined, undefined],
+  ]);
+});
+test("search remains exact during indexing and after replacing or deleting a cached article", async () => {
+  const { hash } = await import("../src/feed.ts");
+  const item = { ...first, body: [{ text: "一段中文正文 Café *?[x]" }] };
+  host.store.save(f, [item]);
+  const matches = (q: string) => [...host.store.searchBody(q).keys()];
+  assert.deepEqual(matches("中文正文"), ["id1"]);
+  while (host.store.indexPending()) {}
+  for (const q of ["中文正文", "中文", "文", "CAFÉ", "*?[x]"])
+    assert.deepEqual(matches(q), ["id1"]);
+  const post = host.store.detail("id1");
+  host.store.db
+    .prepare("INSERT INTO originals VALUES(?,?,?,?)")
+    .run(
+      "id1",
+      hash(post.bodyHash, post.href),
+      "cached",
+      JSON.stringify([{ text: "Full article" }]),
+    );
+  assert.deepEqual(matches("article"), ["id1"]);
+  while (host.store.indexPending()) {}
+  assert.deepEqual(matches("中文正文"), []);
+  assert.deepEqual(matches("article"), ["id1"]);
+  host.store.save(f, [{ ...item, href: "https://example.org/new" }]);
+  assert.deepEqual(matches("中文正文"), ["id1"]);
+  while (host.store.indexPending()) {}
+  assert.deepEqual(matches("article"), []);
+  assert.deepEqual(matches("中文正文"), ["id1"]);
+  await host.removeFeed({ id });
+  assert.deepEqual(matches("中文正文"), []);
+});
+
+test("an older cursor falls back to a full snapshot beyond journal retention", async () => {
+  const before = await host.snapshot();
+  host.store.save(
+    f,
+    Array.from({ length: 4100 }, (_, i) => ({ ...first, id: "bulk" + i })),
+  );
+  const after = await host.snapshot({
+    revision: before.revision,
+    incremental: true,
+  });
+  assert.equal(after.delta, false);
+  assert.equal(after.posts?.length, 4102);
+  assert.ok(
+    Number(
+      host.store.db.prepare("SELECT count(*) AS n FROM post_changes").get()!.n,
+    ) < 4352,
+  );
+});
+test("browser cooldown grows up to eight hours and resets after a successful retry", async (t) => {
+  const { browserIssues } = await import("../src/common.ts");
+  const { due } = await import("../src/flow.ts");
+  const feed = host.store.save(
+    { ...f, url: "https://x.com/sample", kind: "xBrowser" },
+    [],
+    true,
+  );
+  t.mock.method(host.browser, "loginOpen", () => false);
+  let limited = true;
+  t.mock.method(host, "loadFeed", async () => {
+    if (limited) throw Error(browserIssues.limited);
+    return { title: "Sample", items: [] };
+  });
+  for (const hours of [2, 4, 8, 8]) {
+    await host.refresh({ ids: [feed] });
+    const row = host.store.feeds().find((f) => f.id === feed)!;
+    assert.equal(due(row, row.attempt + hours * 3600000 - 1), false);
+    assert.equal(due(row, row.attempt + hours * 3600000), true);
+    for (const error of [
+      browserIssues.permission,
+      browserIssues.blocked,
+      browserIssues.login,
+    ])
+      assert.equal(due({ ...row, error }, row.attempt + 86400000), false);
+  }
+  limited = false;
+  await host.refresh({ ids: [feed] });
+  const row = host.store.feeds().find((f) => f.id === feed)!;
+  assert.ok(!row.failures);
+  assert.equal(due(row, row.updated + 3600000), true);
+});

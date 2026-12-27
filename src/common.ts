@@ -54,11 +54,11 @@ export const examples: Record<string, string> = {
   qiemanBrowser: "且慢个人主页或用户 ID",
   xhsBrowser: "主页 ID 或小红书完整主页地址",
 };
-export function webUrl(s: string, base?: string) {
+export function webUrl(s: string, base?: string, keepFragment = false) {
   try {
     let u = new URL(s, base);
     if (/^https?:$/.test(u.protocol) && !u.username && !u.password) {
-      u.hash = "";
+      if (!keepFragment) u.hash = "";
       return u.href;
     }
   } catch {}
@@ -102,10 +102,16 @@ export function manualLoginByDefault(kind: string) {
 export const browserIssues = {
   login: "请在专用 Chrome 中完成登录并关闭窗口，再重试。",
   permission: "且慢动态受限，请登录有查看权限的账号。",
+  blocked: "当前访问被拒绝，请在专用 Chrome 中检查。",
   limited: "该平台限制了当前访问，请在浏览器中检查。",
   empty: "未读到主页动态，请确认登录状态和访问权限。",
   noPosts: "未读到该账号的原创动态，请检查用户名、访问权限或切换至 RSSHub。",
 };
+export function checkBrowserStatus(status?: number) {
+  if (status === 401) throw Error(browserIssues.login);
+  if (status === 403) throw Error(browserIssues.blocked);
+  if (status === 429) throw Error(browserIssues.limited);
+}
 const browserFormats = {
   instagramBrowser: "instagram-browser",
   xBrowser: "x-browser",
@@ -285,6 +291,7 @@ export const methods = [
   "removeFeed",
   "restoreFeed",
   "mark",
+  "syncLater",
   "article",
   "fullText",
   "searchBody",

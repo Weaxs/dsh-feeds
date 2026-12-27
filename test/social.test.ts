@@ -124,3 +124,22 @@ test("Weibo keeps distinct article photos on the media CDN only", () => {
   ).items;
   assert.deepEqual(post.body, [{ image: first }, { image: second }]);
 });
+
+test("profile navigation recognizes login, access denial and rate limits before reading cards", async () => {
+  const { browserIssues } = await import("../src/common.ts");
+  const { readProfile } = await import("../src/social.ts");
+  const url = "https://www.instagram.com/sample/";
+  for (const [status, message] of [
+    [401, browserIssues.login],
+    [403, browserIssues.blocked],
+    [429, browserIssues.limited],
+  ] as const) {
+    const page = {
+      goto: async () => ({ status: () => status }),
+      url: () => url,
+    } as unknown as import("playwright-core").Page;
+    await assert.rejects(readProfile(page, url, profiles.instagramBrowser), {
+      message,
+    });
+  }
+});

@@ -67,6 +67,10 @@ export default class Feeds extends TypertRemoteService {
     string,
     { data: ParsedFeed; kind: string; route?: string; identityUrl?: string }
   >;
+  private readonly cursors = new Map<
+    string,
+    { seq: number; feedHash: string }
+  >();
   flagRevision: number;
   stopped = false;
   constructor(ctx: import("@deepseek-ai/cordis").Context) {
@@ -96,6 +100,20 @@ export default class Feeds extends TypertRemoteService {
           running = false;
         }
       };
+      let indexTimer: ReturnType<typeof setTimeout>;
+      const index = () => {
+        if (this.stopped) return;
+        let more = false;
+        try {
+          more = this.store.indexPending();
+        } catch (e) {
+          console.warn("dsh-feeds search index", errorText(e));
+        }
+        indexTimer = setTimeout(index, more ? 40 : 15000);
+        indexTimer.unref?.();
+      };
+      indexTimer = setTimeout(index, 1000);
+      indexTimer.unref?.();
       const first = setTimeout(tick, 3000);
       const timer = setInterval(tick, 60000);
       first.unref?.();
@@ -103,6 +121,7 @@ export default class Feeds extends TypertRemoteService {
       return () => {
         this.stopped = true;
         clearTimeout(first);
+        clearTimeout(indexTimer);
         clearInterval(timer);
         this.store.db.close();
       };
@@ -223,25 +242,56 @@ export default class Feeds extends TypertRemoteService {
       }),
     );
   }
-  async snapshot(request?: { revision?: string }) {
+  async snapshot(request?: { revision?: string; incremental?: boolean }) {
+    this.store.db.exec("BEGIN");
+    try {
+      return this.readSnapshot(request);
+    } finally {
+      this.store.db.exec("END");
+    }
+  }
+  private readSnapshot(request?: { revision?: string; incremental?: boolean }) {
+    const seq = Number(
+      this.store.db.prepare("SELECT max(seq) AS seq FROM post_changes").get()!
+        .seq ?? 0,
+    );
     const feeds = this.store.feeds(true);
     const prefs = this.store.prefs;
     const ruleScope = prefs.rules
       ? hash(prefs.model || this.current(), prefs.rules)
       : "";
+    const feedHash = hash(feeds);
     const revision = hash(
+      seq,
       ruleScope,
-      feeds,
+      feedHash,
       prefs,
       this.flagRevision,
       this.store.db.prepare("PRAGMA data_version").get()!.data_version,
     );
     if (request?.revision === revision) return { unchanged: true as const };
+    const cursor =
+      request?.incremental && request.revision
+        ? this.cursors.get(request.revision)
+        : undefined;
+    const since = cursor?.seq;
+    // Only serve deltas from a known cursor within the retained journal.
+    const ids =
+      since !== undefined ? this.store.changesSince(since, seq) : undefined;
+    const posts = this.store.entries(ids);
+    const present = ids && new Set(posts.map((p) => p.id));
+    if (this.cursors.size >= 128)
+      this.cursors.delete(this.cursors.keys().next().value!);
+    this.cursors.set(revision, { seq, feedHash });
+    const sameFeeds = !!ids && cursor?.feedHash === feedHash;
     return {
       revision,
       ruleScope,
-      feeds,
-      posts: this.store.entries(),
+      feeds: sameFeeds ? [] : feeds,
+      sameFeeds,
+      delta: !!ids,
+      removed: ids?.filter((id) => !present?.has(id)) ?? [],
+      posts,
       prefs,
     };
   }
@@ -269,7 +319,14 @@ export default class Feeds extends TypertRemoteService {
   ): Promise<ParsedFeed> {
     if (Object.hasOwn(browserTypes, kind))
       return this.browser.read(url, kind, refresh);
-    return readRSS(url, kind, this.store.prefs.hub, identityUrl, strictHub);
+    return readRSS(
+      url,
+      kind,
+      this.store.prefs.hub,
+      identityUrl,
+      strictHub,
+      refresh ? this.store.validators(hash(identityUrl)) : undefined,
+    );
   }
   async previewHub(request: { id: string; hub: string }) {
     const { id, hub } = request;
@@ -426,6 +483,7 @@ export default class Feeds extends TypertRemoteService {
       },
       p.data.items,
       true,
+      p.data.validators,
     );
     this.previews.delete(url);
     return id;
@@ -524,6 +582,14 @@ export default class Feeds extends TypertRemoteService {
         f.identityUrl || f.url,
       );
       if (this.stopped) return;
+      if (data.unchanged) {
+        const updated = db
+          .prepare(
+            "UPDATE feeds SET updated=?,error='' WHERE id=? AND EXISTS(SELECT 1 FROM meta WHERE feed=feeds.id AND attempt=?)",
+          )
+          .run(Date.now(), f.id, attempt);
+        return updated.changes ? { added: 0 } : undefined;
+      }
       if (f.kind === "rss")
         data.icon = auto && f.icon ? f.icon : await siteIcon(data);
       if (this.stopped) return;
@@ -537,7 +603,12 @@ export default class Feeds extends TypertRemoteService {
           ?.attempt !== attempt
       )
         return;
-      this.store.save({ ...f, icon: data.icon }, data.items);
+      this.store.save(
+        { ...f, icon: data.icon },
+        data.items,
+        false,
+        data.validators,
+      );
       return { added: count() - before };
     } catch (e) {
       if (this.stopped) return;
@@ -634,6 +705,8 @@ export default class Feeds extends TypertRemoteService {
           icon: preview.data.icon,
         },
         preview.data.items,
+        false,
+        preview.data.validators,
       );
       this.store.db.prepare("UPDATE meta SET attempt=0 WHERE feed=?").run(id);
       this.switches.delete(id);
@@ -706,6 +779,10 @@ export default class Feeds extends TypertRemoteService {
   async article(request: { id: string }) {
     const { id } = request;
     return this.store.original(id);
+  }
+  async syncLater(request: { client: string; ids: string[] }) {
+    this.store.syncLater(request.client, request.ids);
+    return true;
   }
   async mark(request: { ids: string[]; key: "seen" | "star"; value: boolean }) {
     const { ids, key, value } = request;

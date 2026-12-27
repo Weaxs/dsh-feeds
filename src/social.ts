@@ -10,7 +10,7 @@ type SocialCard = {
   image?: string;
   images?: string[];
 };
-import { browserIssues } from "./common.ts";
+import { browserIssues, checkBrowserStatus } from "./common.ts";
 import { hash } from "./feed.ts";
 import type { Page, Locator } from "playwright-core";
 
@@ -94,7 +94,11 @@ export async function readProfile(
   adapter: ProfileAdapter,
 ) {
   const finish = adapter.capture?.(page);
-  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+  const response = await page.goto(url, {
+    waitUntil: "domcontentloaded",
+    timeout: 20000,
+  });
+  checkBrowserStatus(response?.status());
   if (new URL(page.url()).pathname.startsWith("/accounts/login"))
     throw Error(browserIssues.login);
   const selector = adapter.selector;
@@ -104,7 +108,7 @@ export async function readProfile(
     .waitFor({ timeout: 10000 })
     .catch(() => {});
   if (await page.getByText(/当前网络存在风险|安全限制|请完成安全验证/).count())
-    throw Error(browserIssues.limited);
+    throw Error(browserIssues.blocked);
   if (
     /^\/(?:accounts\/login|login|signin|passport)(?:[./]|$)/.test(
       new URL(page.url()).pathname,

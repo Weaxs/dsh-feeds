@@ -357,3 +357,18 @@ test("translation waits for a choice on a new library without resetting existing
   assert.equal(restored.prefs.askTranslation, false);
   restored.db.close();
 });
+
+test("repeated browser transport failures back off and cap at eight hours", async () => {
+  const { nextRefresh } = await import("../src/flow.ts");
+  for (const [kind, error] of [
+    ["xBrowser", "无法打开 X，请检查网络连接。"],
+    ["qiemanBrowser", "且慢暂时无法加载动态，请稍后重试。"],
+  ])
+    assert.deepEqual(
+      [1, 2, 3, 4, 5].map(
+        (failures) =>
+          nextRefresh({ kind, error, updated: 0, failures }) / 3600000,
+      ),
+      [1, 2, 4, 8, 8],
+    );
+});

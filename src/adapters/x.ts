@@ -1,12 +1,12 @@
 import type { Page, Response } from "playwright-core";
 import type { Block } from "../types.ts";
 import { hash } from "../feed.ts";
-import { browserIssues, webUrl } from "../common.ts";
+import { browserIssues, checkBrowserStatus, webUrl } from "../common.ts";
 export const xLogin =
   'nav a[href="/notifications"], [data-testid="SideNav_AccountSwitcher_Button"]';
 export class XNavigationDenied extends Error {
   constructor() {
-    super(browserIssues.limited);
+    super(browserIssues.blocked);
   }
 }
 export function extractPosts() {
@@ -224,7 +224,7 @@ export async function readX(page: Page, url: string) {
       .goto(url, { waitUntil: "domcontentloaded", timeout: 20000 })
       .catch(() => null);
     if (status === 403) throw new XNavigationDenied();
-    if (status === 401 || status === 429) throw Error(browserIssues.limited);
+    checkBrowserStatus(status);
     if (!response) throw Error("无法打开 X，请检查网络连接。");
     await page
       .locator('article a[href*="/status/"]')
