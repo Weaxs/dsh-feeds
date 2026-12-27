@@ -1,3 +1,4 @@
+import { packageName } from "./platform.ts";
 import { updateInterval } from "./common.ts";
 import { releaseVersion } from "../version.ts";
 import { download } from "./net.ts";
@@ -10,8 +11,10 @@ export function updateCheck(current: string, get = download) {
     let latest: string | undefined;
     for (const registry of ["registry.npmjs.org", "registry.npmmirror.com"]) {
       try {
-        const info = JSON.parse(await get(`https://${registry}/dsh-feeds/latest`));
-        if (info.name !== "dsh-feeds" || typeof info.version !== "string")
+        const info = JSON.parse(
+          await get(`https://${registry}/${packageName}/latest`),
+        );
+        if (info.name !== packageName || typeof info.version !== "string")
           continue;
         latest = releaseVersion(info.version);
         break;

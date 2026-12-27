@@ -1,3 +1,4 @@
+import { isRoam, packageName } from "./platform.ts";
 import { AuthorSearch } from "./author-search.tsx";
 import { platform } from "./extras.tsx";
 import type { Model, Preferences, ReaderApi, Feed } from "./types.ts";
@@ -436,7 +437,7 @@ export function Form({
       url = URL.createObjectURL(new Blob([data], { type: "text/xml" }));
     let a = document.createElement("a");
     a.href = url;
-    a.download = "dsh-feeds.opml";
+    a.download = packageName + ".opml";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
@@ -622,7 +623,7 @@ export function Form({
                 }}
               >
                 <option value="">
-                  {t("跟随 DSH 默认模型")}
+                  {t(isRoam ? "跟随 Pi CLI 默认模型" : "跟随 DSH 默认模型")}
                   {current ? " · " + current.model : ""}
                 </option>
                 {selected &&
@@ -663,7 +664,7 @@ export function Form({
                     models.failed.join(en ? ", " : "、")
                   : "")
               ) : (
-                t("正在读取 DSH 模型…")
+                t(isRoam ? "正在读取 Pi CLI 模型…" : "正在读取 DSH 模型…")
               )}
             </p>
             <label>
@@ -723,7 +724,14 @@ export function Form({
               <p className="sm">{t("可在管理订阅中单独设置自动翻译范围。")}</p>
             </details>
             <h3>{en ? "Subscriptions and refresh" : "订阅与刷新"}</h3>
-            {option("background", t("DSH 运行时在后台自动刷新"))}
+            {option(
+              "background",
+              t(
+                isRoam
+                  ? "Pi Roam 运行时在后台自动刷新"
+                  : "DSH 运行时在后台自动刷新",
+              ),
+            )}
             <p className="sm">
               {t("RSS 和 RSSHub 每 30 分钟，浏览器来源每小时。")}
             </p>

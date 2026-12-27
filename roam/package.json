@@ -1,0 +1,6 @@
+{
+  "name": "pi-roam-feeds",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "@earendil-works/pi-roam": "1.12.0" }
+}

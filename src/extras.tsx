@@ -1,3 +1,4 @@
+import { askLabel, isRoam } from "./platform.ts";
 import type { Feed, AuthorGroup, ReaderActions } from "./types.ts";
 import { useState, useEffect } from "react";
 import { useCopy, messageOf } from "./i18n.ts";
@@ -184,9 +185,13 @@ export function Selection({
       });
       if (lines.length !== 1)
         throw Error(
-          en
-            ? "Restart DSH to enable selection translation"
-            : "请重启 DSH 启用划词翻译",
+          isRoam
+            ? en
+              ? "Translation unavailable"
+              : "暂时无法翻译"
+            : en
+              ? "Restart DSH to enable selection translation"
+              : "请重启 DSH 启用划词翻译",
         );
       if (typeof lines[0] !== "string") throw Error(lines[0].error);
       result = lines[0] || selected.text;
@@ -221,7 +226,7 @@ export function Selection({
           {en ? "Fact-check" : "查证"}
         </button>
         <button onClick={() => ask(p, sel.text)}>
-          {en ? "Ask DeepSeek" : "问 DeepSeek"}
+          {askLabel(en)}
         </button>
         <button className="push" onClick={() => S(null)}>
           ×

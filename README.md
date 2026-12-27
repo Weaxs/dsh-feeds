@@ -8,6 +8,21 @@ Pick a writer on the left, skim their posts in the middle, and read on the right
 
 *The screenshots use sample subscriptions and text.*
 
+## Pi Roam
+
+[Feeds for Pi Roam](roam/README.md) uses the same reader, subscription logic and storage format. The separate `pi-roam-feeds` package adds a full app and a Coding conversation pane. Its data and Chrome profile belong to the Pi server. You can transfer subscriptions with OPML. The Pi CLI provides translation and model selection independently of DSH.
+
+From the repository root, build the Roam tarball with the commands below. Use Node.js 24 for the root project and the Node.js runtime required by Pi Roam for its SDK and plugin checks (1.12.0 requires Node.js 26.15.1 or later).
+
+```sh
+npm ci
+npm ci --prefix roam --ignore-scripts
+npm run pack:roam
+pi-roam plugin check "$PWD/roam/dist"
+```
+
+Follow the [local installation instructions](roam/README.md#install-from-a-local-package) with the resulting tarball. The DSH build and release workflow still produces only `dsh-feeds`.
+
 ## Try it
 
 Feeds accepts all DSH versions, including prereleases. Features depend on the APIs available in your DSH version. Download the plugin `.tgz` from [Releases](https://github.com/Weaxs/dsh-feeds/releases) or [build it locally](#build-from-source) if there’s no release yet.
