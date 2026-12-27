@@ -3,6 +3,8 @@
 }
 :host {
   margin: 0;
+  -webkit-user-select: text;
+  user-select: text;
   color: light-dark(#202329, #e6e8ed);
   font:
     14px/1.55 -apple-system,

@@ -39,7 +39,9 @@
     "pack": "npm run build && npm pack ./dist --ignore-scripts",
     "check:pack": "node check-pack.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "biome lint ."
+    "lint": "biome lint .",
+    "typecheck:roam": "tsc -p roam",
+    "pack:roam": "npm run typecheck && npm run typecheck:roam && node roam/build.ts && npm pack ./roam/dist --ignore-scripts"
   },
   "engines": {
     "dsh": "*",

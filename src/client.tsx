@@ -29,13 +29,10 @@ type ClientContext = {
     ): void;
   };
 };
-import { Language } from "./i18n.ts";
-import { useSyncExternalStore, useLayoutEffect, useState, useRef } from "react";
-import { createPortal } from "react-dom";
+import { ReaderPanel } from "./panel.tsx";
+import { useSyncExternalStore } from "react";
 import { FeedsIcon } from "./FeedsIcon.tsx";
 import { methods, noRequest } from "./common.ts";
-import { Reader } from "./reader.tsx";
-import css from "./style.css";
 const pkg = "dsh-feeds",
   service = "dshFeeds";
 export const inject = ["slots", "layout", "remote", "locale", "theme"];
@@ -154,46 +151,5 @@ function Panel({
     ) === "zh"
       ? "zh"
       : "en";
-  const ref = useRef<HTMLDivElement>(null),
-    [root, setRoot] = useState<ShadowRoot>();
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    setRoot(el.shadowRoot || el.attachShadow({ mode: "open" }));
-    let observer = new ResizeObserver(() => {
-      let r = el.getBoundingClientRect();
-      el.style.paddingTop =
-        location.protocol === "dsh-app:" && r.left < 110 && r.top < 45
-          ? "40px"
-          : "0";
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <div
-      ref={ref}
-      lang={lang}
-      data-scheme={scheme}
-      style={{
-        height: "100%",
-        width: "100%",
-        minHeight: 0,
-        flex: 1,
-        overflow: "hidden",
-        boxSizing: "border-box",
-      }}
-    >
-      {root &&
-        createPortal(
-          <>
-            <style>{css}</style>
-            <Language.Provider value={lang}>
-              <Reader api={api} />
-            </Language.Provider>
-          </>,
-          root,
-        )}
-    </div>
-  );
+  return <ReaderPanel api={api} lang={lang} scheme={scheme} />;
 }

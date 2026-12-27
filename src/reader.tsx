@@ -1,3 +1,4 @@
+import { isRoam, askLabel, packageName } from "./platform.ts";
 import type {
   Feed,
   Item,
@@ -97,7 +98,7 @@ const colors = [
   "#dc453b",
   "#23374b",
 ];
-function Avatar({ f }: { f: Feed }) {
+function Avatar({ f, api }: { f: Feed; api: ReaderApi }) {
   const [broken, fail] = useState<string[]>([]);
   const site = f.kind === "rss";
   const src = [
@@ -111,7 +112,8 @@ function Avatar({ f }: { f: Feed }) {
         /^data:image\/(jpeg|png|webp);base64,/.test(src)))
   )
     return (
-      <img
+      <Photo
+        api={api}
         key={src}
         className={site ? "avatar siteIcon" : "avatar round"}
         alt=""
@@ -198,7 +200,7 @@ function Grip({
       grip.onpointermove = null;
       el.style.userSelect = "";
       localStorage.setItem(
-        "dsh-feeds.width." + side,
+        packageName + ".width." + side,
         el.style.getPropertyValue("--" + side),
       );
     };
@@ -348,7 +350,7 @@ function Row({
       }}
     >
       <div className="source">
-        <Avatar f={f} />
+        <Avatar api={api} f={f} />
         <strong>
           {f.kind === "zhihuBrowser" && p.author ? p.author : f.name}
         </strong>
@@ -710,7 +712,7 @@ function Detail({
         </>
       )}
       <div className="meta">
-        <Avatar f={f} />
+        <Avatar api={api} f={f} />
         <strong>
           {f.kind === "zhihuBrowser" && p.author ? p.author : f.name}
         </strong>
@@ -822,6 +824,15 @@ function Detail({
           blocks.map((b, i) =>
             b.image ? (
               photoRun(i)
+            ) : b.video && isRoam ? (
+              <a
+                key={i}
+                href={b.video}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {en ? "Open video" : "打开视频"} ↗
+              </a>
             ) : b.video ? (
               <video
                 key={i}
@@ -933,7 +944,11 @@ function UpdateNotice({ api }: { api: ReaderApi }) {
       title={label}
       target="_blank"
       rel="noopener noreferrer"
-      href="https://github.com/Weaxs/dsh-feeds/releases/latest"
+      href={
+        isRoam
+          ? "https://www.npmjs.com/package/pi-roam-feeds"
+          : "https://github.com/Weaxs/dsh-feeds/releases/latest"
+      }
       onClick={(e) => {
         if (api.openPlugin()) e.preventDefault();
       }}
@@ -958,7 +973,7 @@ function listPosition(el: HTMLElement | null): ListPosition {
 function savedPosition(scope: string): ListPosition {
   try {
     const pos = JSON.parse(
-      localStorage.getItem("dsh-feeds.list." + scope) ?? "0",
+      localStorage.getItem(packageName + ".list." + scope) ?? "0",
     );
     return typeof pos === "number" ? { top: pos } : pos;
   } catch {
@@ -966,7 +981,7 @@ function savedPosition(scope: string): ListPosition {
   }
 }
 
-const laterKey = "dsh-feeds.later";
+const laterKey = packageName + ".later";
 function readLater(): string[] {
   try {
     const ids = JSON.parse(localStorage.getItem(laterKey) ?? "[]");
@@ -992,7 +1007,7 @@ function useLater(api: ReaderApi, report: (message: string) => void) {
     async function send() {
       if (!live) return;
       const ids = readLater();
-      const key = "dsh-feeds.laterClient";
+      const key = packageName + ".laterClient";
       let client = localStorage.getItem(key);
       if (!client && !ids.length) return;
       if (!client) {
@@ -1288,7 +1303,7 @@ export function Reader({ api }: { api: ReaderApi }) {
     for (let s of ["a", "b"])
       main.current?.style.setProperty(
         "--" + s,
-        localStorage.getItem("dsh-feeds.width." + s) || "",
+        localStorage.getItem(packageName + ".width." + s) || "",
       );
     return () => {
       window.removeEventListener("focus", syncFocus);
@@ -2249,7 +2264,7 @@ export function Reader({ api }: { api: ReaderApi }) {
                       {nav(
                         f.id,
                         labelFor(f.id) ?? f.name,
-                        <Avatar f={f} />,
+                        <Avatar api={api} f={f} />,
                         "child",
                       )}
                       {mutedFeed(f.id) && (
@@ -2528,7 +2543,7 @@ export function Reader({ api }: { api: ReaderApi }) {
               e.currentTarget.clientHeight
             )
               localStorage.setItem(
-                "dsh-feeds.list." + scope,
+                packageName + ".list." + scope,
                 JSON.stringify(listPosition(e.currentTarget)),
               );
           }}
@@ -2905,7 +2920,7 @@ export function Reader({ api }: { api: ReaderApi }) {
               <>
                 {command(
                   MessageCircle,
-                  en ? "Ask DeepSeek" : "问 DeepSeek",
+                  askLabel(en),
                   () => ask(target),
                 )}
                 {command(

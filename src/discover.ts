@@ -1,3 +1,4 @@
+import { isRoam } from "./platform.ts";
 import type { ParsedFeed } from "./types.ts";
 import { parseDocument } from "htmlparser2";
 import { webUrl } from "./common.ts";
@@ -16,7 +17,13 @@ function metadata(html: string, url: string) {
         ) {
           const icon = webUrl(href, url);
           const size = parseInt(n.attribs.sizes) || 0;
-          if (icon.startsWith("https://"))
+          if (
+            icon.startsWith("https://") &&
+            !(
+              isRoam &&
+              (type === "image/svg+xml" || /\.svg(?:\?|$)/i.test(icon))
+            )
+          )
             icons.push({
               icon,
               rank:

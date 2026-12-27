@@ -1,3 +1,4 @@
+import { packageName } from "./platform.ts";
 import type {
   Feed,
   Article,
@@ -6,7 +7,7 @@ import type {
   Preferences,
   ReaderApi,
 } from "./types.ts";
-import { useEffect, useState, useRef } from "react";
+import { type ComponentProps, useEffect, useState, useRef } from "react";
 import { weiboPhoto } from "./common.ts";
 import { translateVisible } from "./translation.ts";
 import { links } from "./reading.ts";
@@ -69,13 +70,19 @@ export function Linked({
     </>
   );
 }
-type PhotoProps = React.ComponentProps<"img"> & { api: ReaderApi; src: string };
-export function Photo({ api, src, ...props }: PhotoProps) {
-  if (!weiboPhoto(src)) return <img {...props} src={src} />;
-  return <WeiboPhoto key={src} api={api} src={src} {...props} />;
+type PhotoProps = ComponentProps<"img"> & { src: string };
+export function Photo({ api, src, ...props }: PhotoProps & { api: ReaderApi }) {
+  const load = weiboPhoto(src) ? api.weiboImage : api.image;
+  if (!load || src.startsWith("data:"))
+    return <img {...props} src={src} />;
+  return <RemotePhoto key={src} load={load} src={src} {...props} />;
 }
 const pendingPhotos = new Map<string, Promise<string>>();
-function WeiboPhoto({ api, src, ...props }: PhotoProps) {
+function RemotePhoto({
+  load,
+  src,
+  ...props
+}: PhotoProps & { load: ReaderApi["weiboImage"] }) {
   const ref = useRef<HTMLImageElement>(null);
   const [data, setData] = useState<string>();
   useEffect(() => {
@@ -86,8 +93,7 @@ function WeiboPhoto({ api, src, ...props }: PhotoProps) {
         observer.disconnect();
         let job = pendingPhotos.get(src);
         if (!job) {
-          job = api
-            .weiboImage({ url: src })
+          job = load({ url: src })
             .catch(() => "")
             .finally(() => pendingPhotos.delete(src));
           pendingPhotos.set(src, job);
@@ -103,7 +109,7 @@ function WeiboPhoto({ api, src, ...props }: PhotoProps) {
       active = false;
       observer.disconnect();
     };
-  }, [api, src]);
+  }, [load, src]);
   return <img {...props} ref={ref} src={data === "" ? "data:," : data} />;
 }
 export function Gallery({
@@ -317,7 +323,7 @@ export function usePosition(id: string, ready: boolean) {
     if (!ready) return;
     const el = ref.current?.parentElement;
     if (!el || !ref.current) return;
-    const key = "dsh-feeds.pos." + id;
+    const key = packageName + ".pos." + id;
     let target = Number(localStorage.getItem(key)) || 0;
     const restore = () => {
       if (target) el.scrollTop = target;
@@ -348,7 +354,7 @@ export function usePref<T>(key: string, fallback: T) {
   const [v, set] = useState<T>(() => {
     try {
       return (
-        JSON.parse(localStorage.getItem("dsh-feeds." + key) ?? "null") ??
+        JSON.parse(localStorage.getItem(packageName + "." + key) ?? "null") ??
         fallback
       );
     } catch {
@@ -356,7 +362,7 @@ export function usePref<T>(key: string, fallback: T) {
     }
   });
   useEffect(() => {
-    localStorage.setItem("dsh-feeds." + key, JSON.stringify(v));
+    localStorage.setItem(packageName + "." + key, JSON.stringify(v));
   }, [v]);
   return [v, set] as const;
 }

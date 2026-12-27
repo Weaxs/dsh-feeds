@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["src/**", "test/**", "*.ts", "package.json", "tsconfig.json", "biome.json"] },
+  "files": { "includes": ["src/**", "test/**", "roam/*.ts", "roam/*.tsx", "*.ts", "package.json", "tsconfig.json", "biome.json"] },
   "overrides": [
     {
       "includes": ["src/{extras,forms,reader,widgets}.tsx"],

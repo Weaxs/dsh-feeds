@@ -112,7 +112,11 @@ export type AuthorGroup = { name: string; ids: string[] };
 export type ReaderApi = Pick<
   import("./host.ts").default,
   (typeof import("./common.ts").methods)[number]
-> & { ask(prompt: string): void; openPlugin(): boolean };
+> & {
+  image?(request: { url: string }): Promise<string>;
+  ask(prompt: string): void;
+  openPlugin(): boolean;
+};
 export type TranslateJob = {
   cached: () => string[] | undefined;
   id: string;

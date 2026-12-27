@@ -13,6 +13,7 @@ export const english: Record<string, string> = {
   标记为已读: "Mark as read",
   "未发现 RSS 或 Atom 链接，请填写订阅地址":
     "No RSS or Atom link found. Enter the feed URL.",
+  请检查模型配置: "Check your model settings.",
   模型输出格式有误: "Invalid model output",
   自动翻译: "Automatic translation",
   未读或点开的列表项: "Unread or opened list items",
@@ -138,6 +139,10 @@ export const english: Record<string, string> = {
   关闭: "Close",
   翻译模型: "Translation model",
   刷新模型列表: "Reload models",
+  "跟随 Pi CLI 默认模型": "Use Pi CLI default",
+  "正在读取 Pi CLI 模型…": "Loading models from Pi CLI…",
+  "请先在 Pi CLI 设置默认模型": "Set a default model in Pi CLI first",
+  "Pi Roam 运行时在后台自动刷新": "Refresh in the background while Pi Roam is running",
   "跟随 DSH 默认模型": "Use DSH default",
   "（未加载）": " (not loaded)",
   "正在读取 DSH 模型…": "Loading models from DSH…",

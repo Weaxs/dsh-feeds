@@ -1,3 +1,4 @@
+import { isRoam } from "./platform.ts";
 import type { Validators } from "./types.ts";
 import { lookup } from "node:dns/promises";
 import http from "node:http";
@@ -133,7 +134,7 @@ export function publicDestination(host: string, address: string) {
 async function openResponse(
   u: URL,
   hub: string,
-  image = false,
+  image: false | "weibo" | "public" = false,
   validators?: Validators,
 ) {
   const host = u.hostname.replace(/^\[|\]$/g, "");
@@ -162,7 +163,7 @@ async function openResponse(
           lookup: (_h, _o, cb) => cb(null, addr.address, addr.family),
           headers: image
             ? {
-                Referer: "https://weibo.com/",
+                ...(image === "weibo" ? { Referer: "https://weibo.com/" } : {}),
                 "User-Agent": "Mozilla/5.0",
                 Accept: "image/*",
               }
@@ -173,7 +174,9 @@ async function openResponse(
                 ...(validators?.modified
                   ? { "If-Modified-Since": validators.modified }
                   : {}),
-                "User-Agent": "DSH-Feeds/0.1 RSS Reader",
+                "User-Agent": isRoam
+                  ? "Pi-Roam-Feeds/0.1 RSS Reader"
+                  : "DSH-Feeds/0.1 RSS Reader",
                 Accept:
                   "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
               },
@@ -195,14 +198,44 @@ async function readBody(res: http.IncomingMessage) {
 }
 export async function downloadWeiboImage(url: string) {
   if (!weiboPhoto(url)) throw Error("订阅地址或重定向无效");
-  const res = await openResponse(new URL(url), "", true);
+  const res = await openResponse(new URL(url), "", "weibo");
   if (res.statusCode !== 200) {
     res.destroy();
     throw Error("HTTP " + res.statusCode);
   }
   return imageData(await readBody(res));
 }
+export async function downloadPublicImage(
+  url: string,
+  hops = 0,
+): Promise<string> {
+  if (!webUrl(url) || hops > 5) throw Error("订阅地址或重定向无效");
+  const res = await openResponse(new URL(url), "", "public");
+  const status = res.statusCode ?? 0;
+  if (status !== 200) {
+    res.destroy();
+    if (status >= 300 && status < 400 && res.headers.location)
+      return downloadPublicImage(
+        new URL(res.headers.location, url).href,
+        hops + 1,
+      );
+    throw Error("HTTP " + status);
+  }
+  return imageData(await readBody(res)) || "";
+}
 export function imageData(bytes: Buffer) {
+  if (bytes.length >= 22 && bytes.readUInt32LE(0) === 0x10000) {
+    const count = bytes.readUInt16LE(4);
+    const size = bytes.readUInt32LE(14);
+    const offset = bytes.readUInt32LE(18);
+    if (
+      count &&
+      size &&
+      offset >= 6 + count * 16 &&
+      offset + size <= bytes.length
+    )
+      return "data:image/x-icon;base64," + bytes.toString("base64");
+  }
   const mime =
     bytes.subarray(0, 3).toString("hex") === "ffd8ff"
       ? "jpeg"
