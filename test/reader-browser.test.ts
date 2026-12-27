@@ -962,6 +962,45 @@ async function readerFixture(t: import("node:test").TestContext) {
   return { browser, outputFiles };
 }
 test(
+  "Escape closes the subscription form as soon as the preview is ready",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles, browser } = await readerFixture(t);
+    const page = await browser.newPage();
+    await servePhotoFixture(page);
+    await page.goto("http://localhost:9123/?empty&en");
+    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.locator("article .empty .primary").click();
+    const form = page.getByRole("dialog");
+    await form.evaluate((el) => {
+      // Deliver Escape on the first ready DOM update, before another frame.
+      const observer = new MutationObserver(() => {
+        if (
+          !el.querySelector(".preview") ||
+          !el.querySelector(".primary.push:enabled")
+        )
+          return;
+        observer.disconnect();
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            composed: true,
+          }),
+        );
+      });
+      observer.observe(el, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+      });
+    });
+    await page.getByText("Preview an example").press("Enter");
+    await form.waitFor({ state: "detached", timeout: 2000 });
+    assert.equal(await page.evaluate(() => window.state.feeds.length), 0);
+  },
+);
+test(
   "Read Later keeps a one-screen preview and protects local bookmarks on startup",
   { skip: !process.env.FEEDS_TEST_CHROME },
   async (t) => {

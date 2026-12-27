@@ -3,7 +3,7 @@ import { platform } from "./extras.tsx";
 import type { Model, Preferences, ReaderApi, Feed } from "./types.ts";
 import { automatic, detect, health, nextRefresh } from "./flow.ts";
 import { chromeExit, useCopy, messageOf } from "./i18n.ts";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { ArrowLeft, X, RefreshCw, Download, Upload } from "lucide-react";
 import {
   browserIssues,
@@ -144,7 +144,8 @@ export function Form({
   }
   const file = useRef<HTMLInputElement>(null),
     entry = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  // Keep Escape in sync with the enabled controls on the first preview frame.
+  useLayoutEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busy && !lookup) {
         if (settings) (e.composedPath()[0] as HTMLElement)?.blur?.();
