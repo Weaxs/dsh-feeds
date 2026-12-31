@@ -36,6 +36,7 @@ import {
 } from "./flow.ts";
 import { useCopy, messageOf } from "./i18n.ts";
 import {
+  useCallback,
   useLayoutEffect,
   Fragment,
   useMemo,
@@ -84,6 +85,7 @@ import {
 } from "./reading.ts";
 import {
   defaultPreferences,
+  needsPostDetail,
   needs,
   targets,
   updateInterval,
@@ -513,6 +515,7 @@ function Detail({
   foreign: (value: boolean) => void;
 }) {
   const { t, en, errorText } = useCopy();
+  const preview = needsPostDetail(f.kind, p.folded);
   const [data, setArticle] = useState<Item>(),
     [err, E] = useState(""),
     [retry, R] = useState(0);
@@ -538,7 +541,8 @@ function Detail({
   const [fetching, setFetching] = useState(false),
     [full, setFull] = useState(false),
     [failed, setFailed] = useState(false);
-  async function readFull() {
+  const root = usePosition(p.id, !!data && term === null);
+  const readFull = useCallback(async () => {
     setFailed(false);
     setFetching(true);
     try {
@@ -552,9 +556,14 @@ function Detail({
     } finally {
       setFetching(false);
     }
-  }
+  }, [api, p.id, root]);
+  useEffect(() => {
+    if (!preview || !p.social || !p.href || !data || fetching || failed || full)
+      return;
+    const timer = setTimeout(() => void readFull(), 350);
+    return () => clearTimeout(timer);
+  }, [preview, p.social, p.href, data, fetching, failed, full, readFull]);
   const [zoom, setZoom] = useState<number | null>(null);
-  const root = usePosition(p.id, !!data && term === null);
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!endRef.current || !data || !finishLater || fetching || zoom !== null)
@@ -564,7 +573,7 @@ function Detail({
     if (
       !full &&
       p.href &&
-      (p.folded ||
+      (preview ||
         p.summaryOnly ||
         (!p.social &&
           p.summaryOnly === undefined &&
@@ -597,7 +606,7 @@ function Detail({
     full,
     p.href,
     p.social,
-    p.folded,
+    preview,
     p.summaryOnly,
     p.excerpt,
     root,
@@ -627,7 +636,14 @@ function Detail({
     [data, prefs.skip, prefs.target],
   );
   const [visible, busy, translationErrors, retryTranslation] =
-    useVisibleTranslation(api, root, data, parts, show, prefs);
+    useVisibleTranslation(
+      api,
+      root,
+      data,
+      parts,
+      show && (!preview || full || failed),
+      prefs,
+    );
   function translationError(index: number) {
     const message = translationErrors[index];
     return (
@@ -729,7 +745,7 @@ function Detail({
             {t("正在翻译…")}
           </span>
         )}
-        {p.href && (!p.social || p.folded) && !full && (
+        {p.href && (!p.social || preview) && !full && (
           <button
             className="link"
             disabled={fetching || !data}
@@ -869,7 +885,7 @@ function Detail({
             ),
           )}
       </div>
-      {!full && p.folded && p.href && (
+      {!full && p.folded && f.kind === "zhihuBrowser" && p.href && (
         <a href={p.href} target="_blank" rel="noopener noreferrer">
           {en ? "Read full text on Zhihu" : "在知乎阅读全文"}
         </a>

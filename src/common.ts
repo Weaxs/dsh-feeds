@@ -121,6 +121,10 @@ const browserFormats = {
   xhsBrowser: "xhs-browser",
 };
 export type BrowserKind = keyof typeof browserFormats;
+// Older photo cards predate the folded flag.
+export function needsPostDetail(kind: string, folded?: boolean) {
+  return !!folded || kind === "instagramBrowser" || kind === "xhsBrowser";
+}
 export const browserTypes: Record<string, string> = browserFormats;
 const profiles: Record<string, [string, RegExp]> = {
   zhihuBrowser: ["https://www.zhihu.com/people/", /^[a-zA-Z0-9_-]+$/],

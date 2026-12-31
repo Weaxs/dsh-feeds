@@ -1218,3 +1218,26 @@ test(
     );
   },
 );
+
+test(
+  "opening a folded post loads its text automatically in both locales",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { outputFiles, browser } = await readerFixture(t);
+    for (const locale of ["zh", "en"]) {
+      const page = await browser.newPage({
+        viewport: { width: 930, height: 600 },
+      });
+      page.setDefaultTimeout(5000);
+      await servePhotoFixture(page);
+      await page.goto("http://localhost:9123/?layout&caption&" + locale);
+      await page.addScriptTag({ content: outputFiles[0].text });
+      await page.locator(".copy").getByText("Expanded article").waitFor();
+      await page.locator(".translation").first().waitFor();
+      assert.equal(await page.evaluate(() => window.requests.length), 1);
+      assert.equal(await page.getByText(/知乎|Zhihu/).count(), 0);
+      await page.locator("main").press("b");
+      await page.close();
+    }
+  },
+);

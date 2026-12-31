@@ -389,6 +389,16 @@ export class Store {
         )
           item.date = Number(previous.get(id, item.id)?.date || 0);
 
+        // Old Weibo previews also had folded=false. Only trust a verified body.
+        if (
+          item.folded &&
+          !["instagramBrowser", "xhsBrowser"].includes(f.kind)
+        ) {
+          const row = previous.get(id, item.id);
+          const prior = row && JSON.parse(String(row.info));
+          if (prior?.summaryOnly === false && prior.href === item.href)
+            continue;
+        }
         item.minutes = readingMinutes(body.map((b) => b.text).join(" "));
         item.bodyHash = hash(body);
         insert.run(

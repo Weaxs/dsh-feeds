@@ -16,16 +16,22 @@ export async function weiboIcon(response?: { body(): Promise<Buffer> }) {
 }
 export const weibo: ProfileAdapter = {
   selector: "article",
+  expand: ':is([class*="wbtext"],[class*="wbpro-feed-content"]) span.expand',
   avatar:
     "[class*=avatar_] img.woo-avatar-img,[class*=ProfileHeader] img[class*=woo-avatar],[class*=ProfileHeader] [class*=avatar] img",
   extract: (nodes) => {
     return nodes.map((node) => {
       const link = node.querySelector<HTMLAnchorElement>(
-        'a[href][title*=":"],a[href*="/detail/"],a[class*="head-info_time"]',
+        'a[href][title*=":"],a[href*="/detail/"],a[class*="head-info_time"],a[href][class*="_time_"]',
       );
-      const text = node.querySelector<HTMLElement>(
-        '[class*="detail_wbtext"],[class*="wbpro-feed-content"],[class*="wbtext"]',
+      const text =
+        node.querySelector<HTMLElement>('[class*="wbtext"]') ??
+        node.querySelector<HTMLElement>('[class*="wbpro-feed-content"]');
+      const control = text?.querySelector<HTMLElement>(
+        "span.expand,span.collapse",
       );
+      const raw = text?.innerText.trim() || "";
+      const suffix = control?.textContent.trim();
       let date: number | string | undefined = link?.title;
       date ||=
         node.querySelector<HTMLTimeElement>("time[datetime]")?.dateTime ||
@@ -37,7 +43,11 @@ export const weibo: ProfileAdapter = {
       return {
         duration: /^(?:\d+:){1,2}\d\d$/.test(duration ?? "") ? duration : "",
         href: link?.href || "",
-        text: text?.innerText?.trim() || "",
+        text:
+          suffix && raw.endsWith(suffix)
+            ? raw.slice(0, -suffix.length).trimEnd()
+            : raw,
+        folded: control?.classList.contains("expand"),
         images: Array.from(
           node.querySelectorAll<HTMLImageElement>(
             '[class*="picture"] img,[class*="woo-picture"] img,[class*="media"] img',
@@ -58,6 +68,7 @@ export const weibo: ProfileAdapter = {
     )
       return;
     return {
+      folded: p.folded,
       photos: [
         ...new Set(
           p.images?.filter((src) =>

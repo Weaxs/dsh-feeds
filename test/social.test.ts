@@ -143,3 +143,31 @@ test("profile navigation recognizes login, access denial and rate limits before 
     });
   }
 });
+
+test("a folded refresh preserves the expanded Weibo post and its flags", async () => {
+  const { Store } = await import("../src/store.ts");
+  const db = new Store(":memory:");
+  const feed = {
+    kind: "weiboBrowser",
+    url: "https://weibo.com/u/123",
+    name: "Test",
+    group: "Test",
+  };
+  const href = "https://weibo.com/123/a";
+  const items = (text: string, folded: boolean) =>
+    socialFeed(profiles.weiboBrowser, feed.url, feed.name, [
+      { href, text, folded },
+    ]).items;
+  const posts = items("Full post", false);
+  const legacy = items("Full…展开", false)[0];
+  delete legacy.summaryOnly;
+  db.save(feed, [legacy], true);
+  db.save(feed, items("Full…", true));
+  assert.equal(db.detail(legacy.id).folded, true);
+  db.save(feed, posts);
+  db.mark([posts[0].id], "star", true);
+  db.save(feed, items("Full", true));
+  assert.deepEqual(db.detail(posts[0].id).body, [{ text: "Full post" }]);
+  assert.equal(db.entries()[0].star, 1);
+  db.db.close();
+});

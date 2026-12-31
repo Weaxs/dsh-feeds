@@ -1088,3 +1088,46 @@ test("browser cooldown grows up to eight hours and resets after a successful ret
   assert.ok(!row.failures);
   assert.equal(due(row, row.updated + 3600000), true);
 });
+
+test("browser detail replaces a longer preview, retains images and rejects stale responses", async (t) => {
+  const source = {
+    ...f,
+    kind: "instagramBrowser",
+    url: "https://www.instagram.com/sample/",
+  };
+  const post = {
+    ...first,
+    id: "short-caption",
+    href: "https://www.instagram.com/p/abc/",
+    social: true,
+    folded: true,
+    body: [
+      { image: "https://example.org/photo" },
+      { text: "automatic image description" },
+    ],
+  };
+  const feed = host.store.save(source, [post], true);
+  const original = host.browser.postText;
+  t.after(() => {
+    host.browser.postText = original;
+    host.store.unsubscribe(feed, []);
+  });
+  let calls = 0;
+  host.browser.postText = async () => {
+    calls++;
+    return "Hi";
+  };
+  const request = { id: post.id };
+  const item = await host.fullText(request);
+  assert.deepEqual(item.body, [post.body[0], { text: "Hi" }]);
+  assert.deepEqual((await host.article(request)).body, item.body);
+  await host.fullText(request);
+  assert.equal(calls, 1);
+  host.store.save(source, [{ ...post, body: [{ text: "updated" }] }]);
+  host.browser.postText = async () => {
+    host.store.save(source, [{ ...post, body: [{ text: "newer" }] }]);
+    return "obsolete";
+  };
+  await assert.rejects(host.fullText(request));
+  assert.deepEqual((await host.article(request)).body, [{ text: "newer" }]);
+});
