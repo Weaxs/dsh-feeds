@@ -209,9 +209,18 @@ test(
     status = 403;
     assert.equal((await refresh()).items.length, 1);
     assert.equal(calls.mock.callCount(), 4);
+    assert.equal(
+      await reader.postText(
+        "xBrowser",
+        "https://x.com/test",
+        "https://x.com/test/status/123",
+      ),
+      "Updated silently",
+    );
+    assert.equal(calls.mock.callCount(), 6);
     status = 429;
     await assert.rejects(refresh(), /限制/);
-    assert.equal(calls.mock.callCount(), 5);
+    assert.equal(calls.mock.callCount(), 7);
     assert.equal(reader.loginOpen(), false);
   },
 );
@@ -252,5 +261,146 @@ test(
     };
     const feed = await reader.read(url, "weiboBrowser", false);
     assert.equal(feed.icon, "data:image/png;base64," + png);
+  },
+);
+
+test(
+  "Chrome expands Chinese and English X posts before collecting the timeline",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async () => {
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`<base href="https://x.com/">
+        ${["显示更多", "Show more"]
+          .map(
+            (label, i) => `
+          <article><a href="/test/status/${i}">Today</a>
+          <div><span id="post${i}-text"><span class="text-[length:inherit]">Start</span></span>
+          <button type="button" onclick="setTimeout(() => {this.previousElementSibling.firstChild.append(' to end');this.remove()}, 25)">${label}</button></div>
+          <button onclick="document.title='unrelated'">Show more</button></article>`,
+          )
+          .join("")}`);
+      const feed = xFeed("https://x.com/test", await collectPosts(page));
+      assert.deepEqual(
+        feed.items.map((item) => item.body[0].text),
+        ["Start to end", "Start to end"],
+      );
+      assert.equal(await page.title(), "");
+    } finally {
+      await browser.close();
+    }
+  },
+);
+
+test(
+  "profile text excludes controls and keeps literal ellipses and short posts",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const { readProfile } = await import("../src/social.ts");
+    const url = "https://weibo.com/u/123";
+    await page.route("**/*", (r) =>
+      r.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: `
+ <article><a href="/123/a" title="12:00"></a><div class="wbpro-feed-content"><div class="_wbtext_1">短<span class="expand" onclick="this.parentElement.innerHTML='短文。<span class=collapse>收起</span>'">显示更多...</span></div><div>进入专栏</div></div></article>
+ <article><a href="/123/b" title="12:00"></a><div class="_wbtext_2">还有更多...</div></article>`,
+      }),
+    );
+    const feed = await readProfile(page, url, profiles.weiboBrowser);
+    assert.deepEqual(
+      feed.items.map((i) => i.body[0].text),
+      ["短文。", "还有更多..."],
+    );
+    assert.ok(feed.items.every((i) => !i.folded));
+  },
+);
+
+test(
+  "post details use the matching note or caption, including short text",
+  { skip: !process.env.FEEDS_TEST_CHROME },
+  async (t) => {
+    const { readPostText } = await import("../src/adapters/detail.ts");
+    const browser = await chromium.launch({
+      channel: "chrome",
+      chromiumSandbox: true,
+    });
+    t.after(() => browser.close());
+    const id = "6065978600000000010076c6";
+    const profile = "https://www.xiaohongshu.com/user/profile/" + id;
+    const note = "https://www.xiaohongshu.com/explore/" + id;
+    const ig = "https://www.instagram.com/";
+    const cases = [
+      [
+        "instagramBrowser",
+        ig + "demo/",
+        ig + "reel/ABC/",
+        '<script type="application/json">[{"code":"XYZ","caption":{"text":"Other"}},{"code":"ABC","caption":{"text":"Caption"}}]</script>',
+        "Caption",
+      ],
+      [
+        "xhsBrowser",
+        profile,
+        note,
+        '<div id="detail-title">Title</div><div id="detail-desc">Full note</div>',
+        "Title\n\nFull note",
+      ],
+      [
+        "instagramBrowser",
+        ig + "demo/",
+        ig + "p/ABC/",
+        '<main><article><a href="/p/other/"><time></time></a><h1>Wrong</h1></article><article><a href="/p/ABC/"><time></time></a><h1>Hi!</h1></article></main>',
+        "Hi!",
+      ],
+      [
+        "zhihuBrowser",
+        "https://www.zhihu.com/people/demo",
+        "https://www.zhihu.com/question/1/answer/2",
+        '<div class="QuestionAnswer-content"><div class="RichContent-inner"><div class="RichText">Answer</div></div></div>',
+        "Answer",
+      ],
+      [
+        "xBrowser",
+        "https://x.com/demo",
+        "https://x.com/demo/status/1",
+        '<article><a href="/demo/status/1">now</a><div data-testid="tweetText">Po<button data-testid="tweet-text-show-more-link" onclick="this.replaceWith(&quot;st&quot;)">Show more...</button></div></article>',
+        "Post",
+      ],
+      [
+        "weiboBrowser",
+        "https://weibo.com/u/123",
+        "https://weibo.com/123/a",
+        '<article><a href="/123/a" class="_time_example"></a><div class="_wbtext_1">Short</div></article>',
+        "Short",
+      ],
+    ];
+    for (const [kind, account, href, body, expected] of cases) {
+      const page = await browser.newPage();
+      await page.context().route("**/*", (route) => {
+        const u = route.request().url();
+        if (u === profile)
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<section class="note-item"><a href="${note}?xsec_token=sample&track=no">note</a></section>`,
+          });
+        return u === (href === note ? note + "?xsec_token=sample" : href)
+          ? route.fulfill({ contentType: "text/html", body })
+          : route.abort();
+      });
+      await assert.rejects(
+        readPostText(page, kind, account, "https://example.org/post"),
+      );
+      assert.equal(await readPostText(page, kind, account, href), expected);
+      await page.close();
+    }
   },
 );

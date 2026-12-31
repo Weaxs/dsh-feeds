@@ -83,6 +83,10 @@ if (location.search.includes("fresh")) {
     excerpt: "Short post in English " + id,
   }));
 }
+if (location.search.includes("caption")) {
+  feed.kind = "instagramBrowser";
+  Object.assign(article, { social: true, folded: true });
+}
 const previewOnly = location.search.includes("preview");
 if (previewOnly) article.seen = 1;
 if (location.search.includes("complete"))
@@ -159,7 +163,15 @@ const api: Partial<ReaderApi> = {
       ? [["a", "First English paragraph"]]
       : [];
   },
-  fullText: async () => ({ ...article, body: [{ text: "Expanded article" }] }),
+  fullText: async () => {
+    if (location.search.includes("caption"))
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    return {
+      ...article,
+      bodyHash: "full",
+      body: [{ text: "Expanded article" }],
+    };
+  },
   models: async () => ({ options: [], current: null, failed: [] }),
   loginX: async ({ kind, manual }) => {
     if (kind === "instagramBrowser" && !manual)

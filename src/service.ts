@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import {
   browserTypes,
+  needsPostDetail,
   hubRoute,
   targets,
   address,
@@ -737,18 +738,49 @@ export function feedService<Args extends unknown[]>(
       if (!item.href) throw Error("无法提取全文");
       const cached = this.store.original(item.id);
       if (cached.bodyHash !== item.bodyHash) return cached;
-      const body = extractArticle(await download(item.href), item.href);
+      const href = item.href;
+      const source = item.social
+        ? this.store.db
+            .prepare(
+              "SELECT kind,url FROM feeds JOIN posts ON posts.feed=feeds.id WHERE posts.id=?",
+            )
+            .get(item.id)
+        : undefined;
+      const browser =
+        source &&
+        needsPostDetail(String(source.kind), item.folded) &&
+        Object.hasOwn(browserTypes, String(source.kind));
+      const body = browser
+        ? await this.browser.enqueue(async () => {
+            if (this.stopped) throw Error("请重试");
+            const saved = this.store.detail(item.id);
+            if (saved.bodyHash !== item.bodyHash || saved.href !== href)
+              throw Error("请重试");
+            const prior = this.store.original(item.id);
+            if (prior.bodyHash !== item.bodyHash) return prior.body;
+            const text = await this.browser.postText(
+              String(source.kind),
+              String(source.url),
+              href,
+            );
+            const media = item.body.filter((b) => !b.text || b.quote);
+            return item.body[0]?.image
+              ? [...media, { text }]
+              : [{ text }, ...media];
+          })
+        : extractArticle(await download(href), href);
       if (
-        !body.length ||
-        body.map((b) => b.text).join("").length <
-          Math.max(60, item.excerpt.length)
+        !browser &&
+        (!body.length ||
+          body.map((b) => b.text).join("").length <
+            Math.max(60, item.excerpt.length))
       )
         throw Error("无法提取全文");
       if (this.stopped) throw Error("请重试");
       const latest = this.store.detail(item.id);
       if (latest.bodyHash !== item.bodyHash || latest.href !== item.href)
         throw Error("请重试");
-      const bodyHash = hash(body);
+      const bodyHash = browser ? hash("detail", body) : hash(body);
       this.store.db
         .prepare("INSERT OR REPLACE INTO originals VALUES(?,?,?,?)")
         .run(

@@ -62,18 +62,5 @@ export const zhihu: ProfileAdapter = {
     const content = original.replace(/\s*阅读全文[\s\u200b]*$/u, "");
     return { content, folded: p.folded || original !== content };
   },
-  async expand(cards) {
-    const buttons = cards
-      .locator("button.ContentItem-more,button.RichContent-more")
-      .filter({ hasText: "阅读全文" });
-    await buttons.evaluateAll((bs) =>
-      bs.forEach((b) => {
-        if (b instanceof HTMLElement) b.click();
-      }),
-    );
-    await buttons
-      .first()
-      .waitFor({ state: "hidden", timeout: 3500 })
-      .catch(() => {});
-  },
+  expand: "button.ContentItem-more,button.RichContent-more",
 };

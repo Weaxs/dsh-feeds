@@ -14,6 +14,41 @@ import { browserIssues, checkBrowserStatus } from "./common.ts";
 import { hash } from "./feed.ts";
 import type { Page, Locator } from "playwright-core";
 
+// Call only on site-specific text controls, never on arbitrary "more" links.
+export async function expandText(controls: Locator) {
+  const buttons = controls.filter({
+    hasText:
+      /^\s*(?:展开(?:全文)?|全文|阅读全文|显示更多|顯示更多|Show more|more)[.…。\s]*$/i,
+  });
+  const clicked = await buttons.evaluateAll((nodes) => {
+    let count = 0;
+    for (const node of nodes) {
+      if (!(node instanceof HTMLElement) || node.dataset.feedsExpanding)
+        continue;
+      node.dataset.feedsExpanding = "1";
+      node.click();
+      count++;
+    }
+    return count;
+  });
+  if (clicked)
+    await buttons
+      .first()
+      .waitFor({ state: "hidden", timeout: 2500 })
+      .catch(() => {});
+  return clicked;
+}
+
+// Both timeline readers take overlapping snapshots. A recycled card can be
+// folded again after we already captured the full post.
+export function postTextState(
+  previous: { summaryOnly?: boolean } | undefined,
+  folded = false,
+) {
+  if (folded && previous?.summaryOnly === false) return;
+  return { folded, summaryOnly: folded };
+}
+
 export interface ProfileAdapter {
   selector: string;
   avatar: string;
@@ -33,7 +68,7 @@ export interface ProfileAdapter {
     | undefined;
   matches?: (current: URL, url: URL) => boolean;
   author?: (url: URL) => string;
-  expand?: (cards: Locator) => Promise<void>;
+  expand?: string;
   capture?: (page: Page) => (feed: ParsedFeed) => Promise<void>;
 }
 export function socialFeed(
@@ -69,11 +104,13 @@ export function socialFeed(
           ? p.date
           : 0
         : Date.parse(p.date ?? "") || 0;
+    const state = postTextState(items.get(href), normalized.folded);
+    if (!state) continue;
     items.set(href, {
       id: hash(url, href),
       href,
       author: p.author || author,
-      folded: !!normalized.folded,
+      ...state,
       date,
       social: true,
       duration: p.duration,
@@ -132,19 +169,18 @@ export async function readProfile(
       .replace(/^@/, "")
       .trim();
   const rows = [];
+  const cards = page.locator(selector);
   for (let i = 0; i < 3; i++) {
-    rows.push(...(await page.locator(selector).evaluateAll(adapter.extract)));
+    rows.push(...(await cards.evaluateAll(adapter.extract)));
     if (i < 2) {
       await page.mouse.wheel(0, 800);
       await page.waitForTimeout(650);
     }
   }
 
-  if (adapter.expand) {
-    const cards = page.locator(selector);
-    await adapter.expand(cards);
+  // Expand after scrolling so a single long post cannot crowd out later cards.
+  if (adapter.expand && (await expandText(cards.locator(adapter.expand))))
     rows.push(...(await cards.evaluateAll(adapter.extract)));
-  }
   const feed = socialFeed(adapter, url, author, rows);
   const avatar = await page
     .locator(adapter.avatar)

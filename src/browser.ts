@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
 import {
   address,
   browserIssues,
@@ -9,6 +9,7 @@ import {
   manualLoginByDefault,
 } from "./common.ts";
 import { loginUrl, openLogin } from "./login.ts";
+import { readPostText } from "./adapters/detail.ts";
 import { XNavigationDenied } from "./adapters/x.ts";
 import { adapters, loginMarkers } from "./adapters/index.ts";
 export class BrowserProvider {
@@ -166,6 +167,13 @@ export class BrowserProvider {
       );
     }
   }
+  async postText(kind: string, profile: string, href: string) {
+    if (this.loginOpen() || !existsSync(this.dir))
+      throw Error(browserIssues.login);
+    return this.withPage(kind, false, (page) =>
+      readPostText(page, kind, profile, href),
+    );
+  }
   async read(url: string, kind = "xBrowser", refresh = true) {
     if (!Object.hasOwn(browserTypes, kind) || address(kind, url) !== url)
       throw Error("请检查主页地址和平台");
@@ -176,10 +184,18 @@ export class BrowserProvider {
         !existsSync(this.dir))
     )
       throw Error(browserIssues.login);
-    const batch = refresh && kind === "xBrowser";
-    if (this.shared) return this.readPage(url, kind, batch, true);
+    return this.withPage(kind, refresh && kind === "xBrowser", (page) =>
+      adapters[kind](page, url),
+    );
+  }
+  private async withPage<T>(
+    kind: string,
+    batch: boolean,
+    read: (page: Page) => Promise<T>,
+  ) {
+    if (this.shared) return this.readPage(read, batch, true);
     try {
-      return await this.readPage(url, kind, batch, false);
+      return await this.readPage(read, batch, false);
     } catch (error) {
       // X may reject headless navigation or return an empty timeline.
       if (
@@ -189,12 +205,11 @@ export class BrowserProvider {
           !(error instanceof XNavigationDenied))
       )
         throw error;
-      return this.readPage(url, kind, batch, true);
+      return this.readPage(read, batch, true);
     }
   }
-  private async readPage(
-    url: string,
-    kind: string,
+  private async readPage<T>(
+    read: (page: Page) => Promise<T>,
     batch: boolean,
     minimized: boolean,
   ) {
@@ -221,7 +236,7 @@ export class BrowserProvider {
         });
       }
 
-      return await adapters[kind](page, url);
+      return await read(page);
     } finally {
       if (ctx !== this.shared) await ctx.close();
     }

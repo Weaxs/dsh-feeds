@@ -60,6 +60,7 @@ export const xhs: ProfileAdapter = {
     if (h !== "www.xiaohongshu.com" || !note) return;
     u.pathname = "/explore/" + note[1];
     return {
+      folded: true,
       image: /^https:\/\/[\w.-]+\.xhscdn\.com\//.test(p.image ?? "")
         ? p.image
         : "",

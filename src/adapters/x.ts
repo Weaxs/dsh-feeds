@@ -1,7 +1,10 @@
 import type { Page, Response } from "playwright-core";
+import { expandText, postTextState } from "../social.ts";
 import type { Block } from "../types.ts";
 import { hash } from "../feed.ts";
 import { browserIssues, checkBrowserStatus, webUrl } from "../common.ts";
+export const xExpand =
+  'span[id$="-text"] + button[type="button"], button[data-testid="tweet-text-show-more-link"]';
 export const xLogin =
   'nav a[href="/notifications"], [data-testid="SideNav_AccountSwitcher_Button"]';
 export class XNavigationDenied extends Error {
@@ -23,6 +26,24 @@ export function extractPosts() {
       article.querySelector<HTMLElement>('span[class*="text-[length:inherit]"]')
         ?.parentElement;
     let text = content?.innerText.trim() || "";
+    const more =
+      content?.querySelector<HTMLElement>(
+        '[data-testid="tweet-text-show-more-link"]',
+      ) ?? content?.nextElementSibling;
+    const folded =
+      !!more &&
+      more.matches(
+        '[data-testid="tweet-text-show-more-link"],span[id$="-text"] + button[type="button"]',
+      ) &&
+      /^(?:显示更多|顯示更多|Show more)[.…。\s]*$/i.test(
+        more.textContent.trim(),
+      );
+    if (
+      folded &&
+      content?.contains(more) &&
+      text.endsWith(more.textContent.trim())
+    )
+      text = text.slice(0, -more.textContent.trim().length).trimEnd();
     for (const a of content?.querySelectorAll<HTMLAnchorElement>("a[href]") ||
       []) {
       const label = a.innerText.trim();
@@ -59,6 +80,7 @@ export function extractPosts() {
       .map((a) => ({ label: a.innerText.trim(), url: a.href }))
       .filter((a) => a.label && /^https?:/.test(a.url));
     return {
+      folded,
       avatar: article.querySelector<HTMLImageElement>(
         'img[src^="https://pbs.twimg.com/profile_images/"]',
       )?.src,
@@ -81,7 +103,11 @@ export function extractPosts() {
 
 // Virtualized timelines can remove earlier articles while scrolling.
 export async function collectPosts(page: import("playwright-core").Page) {
-  const posts = await page.evaluate(extractPosts);
+  async function snapshot() {
+    await expandText(page.locator("article").locator(xExpand));
+    return page.evaluate(extractPosts);
+  }
+  const posts = await snapshot();
   if (!posts.length) return posts;
   let bottom = false;
   for (let step = 0; step < 10; step++) {
@@ -95,7 +121,7 @@ export async function collectPosts(page: import("playwright-core").Page) {
     bottom = distance <= 1;
     if (!bottom) await page.mouse.wheel(0, distance);
     await page.waitForTimeout(bottom ? 650 : 400);
-    posts.push(...(await page.evaluate(extractPosts)));
+    posts.push(...(await snapshot()));
   }
   return posts;
 }
@@ -141,6 +167,7 @@ export function xFeed(
     images: string[];
     text: string;
     quote?: Quote;
+    folded?: boolean;
     avatar?: string;
     date?: string;
   }[],
@@ -174,7 +201,10 @@ export function xFeed(
       });
     }
     if (!body.length) body.push({ text: href });
+    const state = postTextState(items.get(href), post.folded);
+    if (!state) continue;
     items.set(href, {
+      ...state,
       id: hash(url, href),
       href,
       author: "@" + handle,
@@ -200,9 +230,26 @@ export function xFeed(
   };
 }
 
+export async function navigateX(page: Page, url: string) {
+  let status: number | undefined;
+  const capture = (r: Response) => {
+    if (r.request().isNavigationRequest() && r.frame() === page.mainFrame())
+      status = r.status();
+  };
+  page.on("response", capture);
+  try {
+    const response = await page
+      .goto(url, { waitUntil: "domcontentloaded", timeout: 20000 })
+      .catch(() => null);
+    if (status === 403) throw new XNavigationDenied();
+    checkBrowserStatus(status);
+    if (!response) throw Error("无法打开 X，请检查网络连接。");
+  } finally {
+    page.off("response", capture);
+  }
+}
 export async function readX(page: Page, url: string) {
   const quotes = new Map<string, Quote>();
-  let status: number | undefined;
   const capture = (r: Response) => {
     if (
       /^https:\/\/(?:api\.)?x\.com\/(?:i\/api\/)?graphql\/[^/]+\/UserTweets/.test(
@@ -214,18 +261,11 @@ export async function readX(page: Page, url: string) {
         .text()
         .then((json) => timelineQuotes(json, quotes))
         .catch(() => {});
-    if (r.request().isNavigationRequest() && r.frame() === page.mainFrame())
-      status = r.status();
   };
   page.on("response", capture);
 
   try {
-    const response = await page
-      .goto(url, { waitUntil: "domcontentloaded", timeout: 20000 })
-      .catch(() => null);
-    if (status === 403) throw new XNavigationDenied();
-    checkBrowserStatus(status);
-    if (!response) throw Error("无法打开 X，请检查网络连接。");
+    await navigateX(page, url);
     await page
       .locator('article a[href*="/status/"]')
       .first()
